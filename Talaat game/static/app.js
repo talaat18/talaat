@@ -965,6 +965,87 @@
     renderLogList($("lobbyLogList"), room.logs);
   }
 
+  // End-of-round action phase: once everyone has drawn their last card, each
+  // player still holding a thief or a swap uses it or skips it, in turn order,
+  // and the Done caller goes last. The server owns the order; this is the prompt.
+  const PLAYABLE_ACTIONS = ["thief", "swap"];
+
+  function viewerHoldsPlayableAction(viewer) {
+    return Boolean(viewer && PLAYABLE_ACTIONS.includes(viewer.action_card));
+  }
+
+  function buildPromptCard(actionType) {
+    const wrap = document.createElement("div");
+    wrap.className = `act-card act-card--dock act-card--${actionType}`;
+    const art = document.createElement("span");
+    art.className = "act-card-art";
+    art.innerHTML = ACTION_ART[actionType] || ACTION_ICONS[actionType] || "⚡";
+    const name = document.createElement("span");
+    name.className = "act-card-name";
+    name.textContent = ACTION_LABELS[actionType] || "";
+    const hint = document.createElement("span");
+    hint.className = "act-card-hint";
+    hint.textContent = "كرتك المحفوظ";
+    wrap.append(art, name, hint);
+    return wrap;
+  }
+
+  function maybePromptActionPhase(room, viewer) {
+    const prompt = $("actionPhasePrompt");
+    if (!prompt) return;
+    const myActionTurn =
+      room.phase === "playing" &&
+      room.action_phase_active &&
+      viewer &&
+      room.action_phase_player_id === viewer.id &&
+      viewerHoldsPlayableAction(viewer);
+
+    if (!myActionTurn) {
+      prompt.classList.add("hidden");
+      state.actionPhaseKey = null;
+      return;
+    }
+    const key = `${room.round_number}:${room.action_phase_player_id}`;
+    if (state.actionPhaseKey === key) return;
+    state.actionPhaseKey = key;
+
+    const box = $("actionPhaseCard");
+    if (box) {
+      box.innerHTML = "";
+      box.appendChild(buildPromptCard(viewer.action_card));
+    }
+
+    const step = $("actionPhaseStep");
+    if (step) {
+      const left = Number(room.action_phase_remaining || 1);
+      step.textContent = left > 1 ? `دورك — بعده ${left - 1}` : "دورك — آخر واحد";
+    }
+
+    const note = $("actionPhaseNote");
+    if (note) {
+      note.textContent =
+        room.done_caller_id === viewer.id
+          ? "إنت اللي أعلنت Done، فبتاخد دورك آخر واحد في المرحلة دي. الجولة هتتحسب بعد ما تقرر."
+          : "كل اللاعبين سحبوا آخر ورقة. الجولة هتتحسب بعد ما كل واحد يقرر في كرت الأكشن.";
+    }
+    prompt.classList.remove("hidden");
+  }
+
+  function openPromptTarget() {
+    const viewer = getViewer();
+    if (viewer && viewer.action_card) openTargetModal(viewer.action_card);
+  }
+
+  // Closing the target picker without playing must not eat the player's last chance.
+  function reopenActionPhasePrompt() {
+    const room = state.room;
+    const viewer = getViewer();
+    if (!room || !viewer || !room.action_phase_active) return;
+    if (room.action_phase_player_id !== viewer.id) return;
+    state.actionPhaseKey = null;
+    maybePromptActionPhase(room, viewer);
+  }
+
   function renderGame() {
     const room = state.room;
     const viewer = getViewer();
@@ -1004,7 +1085,18 @@
       const choiceHolder = room.action_choice_player_id
         ? room.players.find((p) => p.id === room.action_choice_player_id)
         : null;
-      if (room.action_choice) {
+      const phaseActor = room.action_phase_player_id
+        ? room.players.find((p) => p.id === room.action_phase_player_id)
+        : null;
+      if (room.action_phase_active) {
+        if (phaseActor && phaseActor.id === state.playerId) {
+          turnBanner.textContent = "⚡ دورك: استخدم كرت الأكشن أو سيبه";
+          turnBanner.className = "turn-banner my-turn";
+        } else {
+          turnBanner.textContent = `⚡ كروت الأكشن: ${phaseActor ? phaseActor.name : "..."} بيقرر`;
+          turnBanner.className = "turn-banner";
+        }
+      } else if (room.action_choice) {
         turnBanner.textContent = "⚡ اختر كرت الأكشن اللي تحتفظ به";
         turnBanner.className = "turn-banner my-turn";
       } else if (choiceHolder && !isMyTurn) {
@@ -1108,6 +1200,13 @@
       head.appendChild(nameWrap);
       head.appendChild(scorePill);
       seat.appendChild(head);
+
+      if (p.is_done_caller) {
+        const flag = document.createElement("div");
+        flag.className = "seat-done-flag";
+        flag.innerHTML = '<span class="seat-done-flag-icon">🏁</span> أعلن Done';
+        seat.appendChild(flag);
+      }
 
       const prog = document.createElement("div");
       prog.className = "seat-mini-progress";
@@ -1341,6 +1440,14 @@
       }
       actionBox.appendChild(cardEl);
     }
+
+    const myDoneFlag = $("myDoneFlag");
+    if (myDoneFlag) {
+      const iAmCaller = Boolean(room.done_caller_id) && room.done_caller_id === state.playerId;
+      myDoneFlag.classList.toggle("hidden", !iAmCaller);
+    }
+
+    maybePromptActionPhase(room, viewer);
 
     // Turn Controls
     const isTurn = room.phase === "playing" && room.is_viewer_turn;
@@ -1871,7 +1978,26 @@
       const data = await apiFetch(`/api/rooms/${state.roomCode}/done`, { method: "POST" });
       state.busy = false;
       applyRoomState(data.room);
-      showToast("أعلنت Done! بدأت اللفة الأخيرة.", "success");
+      showToast("أعلنت Done! بدأت اللفة الأخيرة — وكرت الأكشن بتاعك محفوظ لآخر الجولة.", "success");
+    } catch (err) {
+      state.busy = false;
+      showToast(err.message, "error");
+      render();
+    }
+  }
+
+  async function handleSkipFinalAction() {
+    if (state.busy) return;
+    state.busy = true;
+    $("actionPhasePrompt").classList.add("hidden");
+    try {
+      const data = await apiFetch(`/api/rooms/${state.roomCode}/final-action`, {
+        method: "POST",
+        body: JSON.stringify({ skip: true }),
+      });
+      state.busy = false;
+      applyRoomState(data.room);
+      showToast("سيبت الكرت — الجولة بتتحسب.", "info");
     } catch (err) {
       state.busy = false;
       showToast(err.message, "error");
@@ -1884,7 +2010,9 @@
     state.busy = true;
     $("targetModal").classList.add("hidden");
     try {
-      const data = await apiFetch(`/api/rooms/${state.roomCode}/action`, {
+      const inActionPhase = Boolean(state.room && state.room.action_phase_active);
+      const endpoint = inActionPhase ? "final-action" : "action";
+      const data = await apiFetch(`/api/rooms/${state.roomCode}/${endpoint}`, {
         method: "POST",
         body: JSON.stringify({ target_id: targetId }),
       });
@@ -1937,6 +2065,23 @@
     }
   }
 
+  // Header avatar: tap it to see the whole photo, tap anywhere to close.
+  function wirePhotoViewer() {
+    const avatar = $("brandAvatar");
+    const viewer = $("photoViewer");
+    const full = $("photoViewerImg");
+    const photo = $("brandPhoto");
+    if (!avatar || !viewer || !full) return;
+    avatar.addEventListener("click", () => {
+      if (photo) full.src = photo.src;
+      viewer.classList.remove("hidden");
+    });
+    viewer.addEventListener("click", () => viewer.classList.add("hidden"));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") viewer.classList.add("hidden");
+    });
+  }
+
   function bindEvents() {
     $("createRoomForm").addEventListener("submit", handleCreateRoom);
     $("joinRoomForm").addEventListener("submit", handleJoinRoom);
@@ -1952,6 +2097,15 @@
     $("postDrawDoneBtn").addEventListener("click", handleDone);
     $("postDrawContinueBtn").addEventListener("click", handleFax);
 
+    if ($("actionPhaseUseBtn")) {
+      $("actionPhaseUseBtn").addEventListener("click", () => {
+        $("actionPhasePrompt").classList.add("hidden");
+        openPromptTarget();
+      });
+      $("actionPhaseSkipBtn").addEventListener("click", handleSkipFinalAction);
+    }
+
+    wirePhotoViewer();
     wireTargetChoice();
     wireBotLevelChoice();
     wireHomeChoices();
@@ -2017,7 +2171,10 @@
 
     $("rulesBtn").addEventListener("click", () => $("rulesModal").classList.remove("hidden"));
     $("closeRulesModal").addEventListener("click", () => $("rulesModal").classList.add("hidden"));
-    $("closeTargetModal").addEventListener("click", () => $("targetModal").classList.add("hidden"));
+    $("closeTargetModal").addEventListener("click", () => {
+      $("targetModal").classList.add("hidden");
+      reopenActionPhasePrompt();
+    });
     // Audio has to be opened inside a real gesture, and phones re-suspend it later,
     // so every tap is an opportunity to unlock it again.
     ["pointerdown", "touchstart", "keydown"].forEach((evt) => {

@@ -802,6 +802,42 @@ body {
   }
 }
 
+/* The Done caller is marked on the table itself, not only in the log. */
+.seat-pill.done-caller {
+  border-color: #fbbf24;
+  border-width: 3px;
+  background: linear-gradient(160deg, #3b0764, #7c2d12 62%, #451a03);
+  transform: scale(1.05);
+}
+
+.seat-done-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1f1300;
+  background: linear-gradient(180deg, #fde68a, #f59e0b);
+  border: 1px solid #b45309;
+  box-shadow: 0 2px 0 #7c2d12, 0 6px 14px rgba(245, 158, 11, 0.35);
+  white-space: nowrap;
+}
+
+.seat-done-flag-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.chip-done-caller {
+  background: linear-gradient(180deg, #fde68a, #f59e0b);
+  color: #1f1300;
+  border-color: #b45309;
+  font-weight: 800;
+}
+
 .seat-pill.shake-bust {
   animation: bustShake 0.62s ease-in-out;
 }
@@ -5115,4 +5151,307 @@ body:not(.in-game) .invite-code,
 body.in-game .invite-code {
   color: #ffe9b0;
   text-shadow: 0 0 18px rgba(232, 207, 138, 0.45);
+}
+
+/* Final-lap action prompt: the held card sits centred in the dialog. */
+.action-prompt-card {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 10px;
+}
+
+/* End-of-round action phase panel */
+.action-phase-card {
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 0 4px rgba(124, 45, 18, 0.32), 0 24px 50px rgba(0, 0, 0, 0.45);
+}
+
+.action-phase-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.action-phase-kicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #fcd34d;
+}
+
+.action-phase-step {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1f1300;
+  background: linear-gradient(180deg, #fde68a, #f59e0b);
+  white-space: nowrap;
+}
+
+.action-prompt-card .act-card {
+  transform: scale(0.95);
+}
+
+/* ===== Header: his photo in a gold ring, and a header that never clips ===== */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.brand-logo.brand-avatar {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: #0b1c2c;
+  border: 2px solid rgba(232, 207, 138, 0.9);
+  box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.22), 0 6px 16px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.brand-avatar:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.4), 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.brand-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  display: block;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.topbar-actions .btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+/* Full photo viewer */
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  background: rgba(3, 9, 16, 0.93);
+  backdrop-filter: blur(3px);
+  cursor: zoom-out;
+}
+
+.photo-viewer img {
+  max-width: min(92vw, 560px);
+  max-height: 82vh;
+  border-radius: 18px;
+  border: 2px solid rgba(232, 207, 138, 0.85);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.photo-viewer-hint {
+  color: #e8cf8a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@media (max-width: 460px) {
+  .topbar {
+    padding: 10px 12px;
+  }
+
+  .brand-title {
+    font-size: 1.05rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .topbar-actions {
+    flex: 1 1 100%;
+    justify-content: center;
+    order: 3;
+  }
+
+  .topbar-actions .btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+
+  .brand-logo.brand-avatar {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* The leave-room button was a pale pink slab on navy. Keep it red, but dark. */
+.btn.btn-danger-soft {
+  background: linear-gradient(180deg, #3d1723, #24101a);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #ffd9d9;
+}
+
+.btn.btn-danger-soft:hover {
+  background: linear-gradient(180deg, #4a1b29, #2c131f);
+  color: #ffe9e9;
+}
+
+/* ==========================================================================
+   Reference-faithful pass (the navy/gold sheet he sent):
+   - number faces carry the Arabic name in a coloured bar, like the reference
+   - the felt and the home hero get the ornate gold corner frame
+   ========================================================================== */
+
+/* Coloured name bar across the top of every number face */
+.num-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  width: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.5rem;
+  font-weight: 800;
+  letter-spacing: 0.1px;
+  color: #fffdf8;
+  background: linear-gradient(180deg, var(--c1, #8c2f39), var(--c2, #631f27));
+  border-radius: 9px 9px 0 0;
+  transform: none;
+  opacity: 1;
+  pointer-events: none;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+}
+
+/* Card content starts below the bar (the hand cards carry their own padding rule) */
+.num-card,
+body.in-game .my-cards-container .num-card {
+  padding-top: 20px;
+}
+
+/* The top corner number sits under the bar now */
+.num-card > .card-corner:first-child {
+  top: 21px;
+}
+
+.num-card.card-num-1::after  { content: "واحد"; }
+.num-card.card-num-2::after  { content: "اتنين"; }
+.num-card.card-num-3::after  { content: "تلاتة"; }
+.num-card.card-num-4::after  { content: "أربعة"; }
+.num-card.card-num-5::after  { content: "خمسة"; }
+.num-card.card-num-6::after  { content: "ستة"; }
+.num-card.card-num-7::after  { content: "سبعة"; }
+.num-card.card-num-8::after  { content: "تمانية"; }
+.num-card.card-num-9::after  { content: "تسعة"; }
+.num-card.card-num-10::after { content: "عشرة"; }
+.num-card.card-num-11::after { content: "حداشر"; }
+.num-card.card-num-12::after { content: "اتناشر"; }
+
+/* Ornate double gold corner frame, as on the reference sheet */
+body.in-game .table-arena::before,
+body.in-game .table-arena::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+
+body.in-game .table-arena::before {
+  inset: 8px;
+  border-radius: 26px;
+  background:
+    linear-gradient(#c9a227, #c9a227) left top / 34px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left top / 2px 34px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right top / 34px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right top / 2px 34px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left bottom / 34px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left bottom / 2px 34px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right bottom / 34px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right bottom / 2px 34px no-repeat;
+  opacity: 0.7;
+}
+
+body.in-game .table-arena::after {
+  inset: 14px;
+  border-radius: 22px;
+  background:
+    linear-gradient(#e8cf8a, #e8cf8a) left top / 18px 1px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) left top / 1px 18px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) right top / 18px 1px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) right top / 1px 18px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) left bottom / 18px 1px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) left bottom / 1px 18px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) right bottom / 18px 1px no-repeat,
+    linear-gradient(#e8cf8a, #e8cf8a) right bottom / 1px 18px no-repeat;
+  opacity: 0.45;
+}
+
+.hero-banner {
+  position: relative;
+}
+
+.hero-banner::before {
+  content: "";
+  position: absolute;
+  inset: -4px 2px 2px;
+  border-radius: 20px;
+  pointer-events: none;
+  background:
+    linear-gradient(#c9a227, #c9a227) left top / 30px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left top / 2px 30px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right top / 30px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right top / 2px 30px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left bottom / 30px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) left bottom / 2px 30px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right bottom / 30px 2px no-repeat,
+    linear-gradient(#c9a227, #c9a227) right bottom / 2px 30px no-repeat;
+  opacity: 0.5;
+}
+
+/* The action-phase call to action is gold, like every other primary in the theme */
+#actionPhaseUseBtn {
+  background: linear-gradient(180deg, #f9e7ad, #dcb64e 58%, #b8860b);
+  color: #2a1a04;
+  border: 1px solid #8c6b14;
+  box-shadow: 0 4px 0 #6d4f0d, 0 10px 20px rgba(0, 0, 0, 0.35);
+  font-weight: 900;
+}
+
+#actionPhaseUseBtn:hover {
+  filter: brightness(1.07);
+}
+
+/* At hand size the corner badge only fights with the big numeral */
+body.in-game .my-cards-container .num-card .card-corner {
+  display: none;
 }
