@@ -783,6 +783,45 @@
     syncTargetChoice(["100", "150", "200"].includes(saved) ? saved : "150");
   }
 
+  // Bot difficulty is picked when the room is created: easy, medium or hard.
+  const BOT_LEVEL_KEY = "talaat_bot_level_v1";
+  const BOT_LEVEL_LABELS = { easy: "سهل", medium: "متوسط", hard: "صعب" };
+
+  function syncBotLevelChoice(value) {
+    const group = $("botLevelChoice");
+    const input = $("createBotLevel");
+    if (!group || !input) return;
+    const chosen = ["easy", "medium", "hard"].includes(String(value)) ? String(value) : "medium";
+    input.value = chosen;
+    group.querySelectorAll(".target-choice-btn").forEach((btn) => {
+      const on = btn.dataset.value === chosen;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    try {
+      localStorage.setItem(BOT_LEVEL_KEY, chosen);
+    } catch (_) {
+      /* private mode */
+    }
+  }
+
+  function wireBotLevelChoice() {
+    const group = $("botLevelChoice");
+    if (!group) return;
+    group.addEventListener("click", (event) => {
+      const btn = event.target.closest(".target-choice-btn");
+      if (!btn) return;
+      syncBotLevelChoice(btn.dataset.value);
+    });
+    let saved = "medium";
+    try {
+      saved = localStorage.getItem(BOT_LEVEL_KEY) || "medium";
+    } catch (_) {
+      /* private mode */
+    }
+    syncBotLevelChoice(saved);
+  }
+
   // Start screen: two big choices, each opening one short form, plus Settings.
   function showHomePanel(name) {
     const panels = { create: $("createPanel"), join: $("joinPanel"), settings: $("settingsPanel") };
@@ -860,6 +899,8 @@
     $("lobbyActionMode").textContent = room.action_cards_always_unlocked
       ? "متاحة طوال الجولة"
       : "أواخر الجولة والحسم";
+    const botLevel = BOT_LEVEL_LABELS[room.bot_difficulty] || BOT_LEVEL_LABELS.medium;
+    if ($("lobbyBotLevel")) $("lobbyBotLevel").textContent = botLevel;
 
     const listEl = $("lobbyPlayersList");
     listEl.innerHTML = "";
@@ -911,6 +952,9 @@
       hostCtrl.classList.remove("hidden");
       guestWait.classList.add("hidden");
       $("lobbyMaxPlayersSelect").value = String(room.max_players);
+      if ($("lobbyBotLevelSelect")) {
+        $("lobbyBotLevelSelect").value = room.bot_difficulty || "medium";
+      }
       $("addBotBtn").disabled = room.players.length >= room.max_players;
       $("startGameBtn").disabled = room.players.length < 2;
     } else {
@@ -1421,6 +1465,53 @@
     $("targetModal").classList.remove("hidden");
   }
 
+  // Overall standings, with the places that changed this round marked.
+  function renderStandings(summary) {
+    const box = $("resultStandings");
+    if (!box || !summary || !summary.results) return;
+    box.innerHTML = "";
+
+    const rows = [...summary.results].sort((a, b) => b.new_total - a.new_total);
+    const before = [...summary.results].sort(
+      (a, b) => b.new_total - b.delta - (a.new_total - a.delta)
+    );
+    const oldRank = new Map(before.map((r, i) => [r.player_id, i + 1]));
+
+    rows.forEach((r, idx) => {
+      const rank = idx + 1;
+      const move = (oldRank.get(r.player_id) || rank) - rank;
+      const row = document.createElement("div");
+      row.className = [
+        "standing-row",
+        r.player_id === state.playerId ? "is-self" : "",
+        move > 0 ? "moved-up" : move < 0 ? "moved-down" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      row.style.animationDelay = `${idx * 80}ms`;
+
+      const pos = document.createElement("span");
+      pos.className = "standing-pos";
+      pos.textContent = String(rank);
+
+      const name = document.createElement("span");
+      name.className = "standing-name";
+      name.textContent = r.name;
+
+      const moveEl = document.createElement("span");
+      moveEl.className = "standing-move";
+      if (move > 0) moveEl.textContent = `\u25B2 ${move}`;
+      else if (move < 0) moveEl.textContent = `\u25BC ${Math.abs(move)}`;
+
+      const score = document.createElement("span");
+      score.className = "standing-score";
+      score.textContent = String(r.new_total);
+
+      row.append(pos, name, moveEl, score);
+      box.appendChild(row);
+    });
+  }
+
   function renderRoundResultModal(room) {
     const summary = room.round_summary;
     if (!summary) return;
@@ -1448,6 +1539,20 @@
       banner.textContent = "❌ إعلان Done خاطئ! تم خصم نصف المجموع الكلي لصاحبه (بحد أدنى 0).";
     } else {
       banner.textContent = "🃏 انتهى ورق الديك! فاز صاحب أعلى مجموع صحيح غير مكرر.";
+    }
+
+    // One unmistakable mark first: did I win or lose this round?
+    const hero = $("resultHero");
+    const mineResult = summary.results.find((r) => r.player_id === state.playerId);
+    if (hero && mineResult) {
+      const won = Boolean(mineResult.is_round_winner);
+      hero.className = `result-hero ${won ? "is-win" : "is-loss"}`;
+      $("resultHeroMark").textContent = won ? "\u2713" : "\u2715";
+      $("resultHeroText").textContent = won ? "كسبت الجولة" : "خسرت الجولة";
+      const d = Number(mineResult.delta || 0);
+      $("resultHeroDelta").textContent = d > 0 ? `+${d} نقطة` : d < 0 ? `${d} نقطة` : "من غير نقاط";
+    } else if (hero) {
+      hero.className = "result-hero hidden";
     }
 
     // Plain explanation of how this round was decided for the viewer.
@@ -1487,6 +1592,8 @@
         }
       }
     }
+
+    renderStandings(summary);
 
     const table = $("resultPlayersTable");
     table.innerHTML = "";
@@ -1578,6 +1685,7 @@
           player_name: $("createNameInput").value,
           max_players: Number($("createMaxPlayers").value),
           target_score: Number($("createTargetScore").value),
+          bot_difficulty: $("createBotLevel").value,
           action_cards_always_unlocked: $("createAlwaysUnlocked").checked,
         }),
       });
@@ -1645,6 +1753,24 @@
     } catch (err) {
       state.busy = false;
       showToast(err.message, "error");
+    }
+  }
+
+  async function handleBotLevelChange() {
+    if (state.busy || !state.room) return;
+    state.busy = true;
+    try {
+      const data = await apiFetch(`/api/rooms/${state.roomCode}/settings`, {
+        method: "PATCH",
+        body: JSON.stringify({ bot_difficulty: $("lobbyBotLevelSelect").value }),
+      });
+      state.busy = false;
+      applyRoomState(data.room);
+      showToast(`مستوى البوت: ${BOT_LEVEL_LABELS[data.room.bot_difficulty] || ""}`, "success");
+    } catch (err) {
+      state.busy = false;
+      showToast(err.message, "error");
+      renderLobby();
     }
   }
 
@@ -1816,6 +1942,9 @@
     $("joinRoomForm").addEventListener("submit", handleJoinRoom);
     $("addBotBtn").addEventListener("click", handleAddBot);
     $("lobbyMaxPlayersSelect").addEventListener("change", handleMaxPlayersChange);
+    if ($("lobbyBotLevelSelect")) {
+      $("lobbyBotLevelSelect").addEventListener("change", handleBotLevelChange);
+    }
     $("startGameBtn").addEventListener("click", handleStartGame);
     $("deckClickTarget").addEventListener("click", handleDraw);
     $("faxBtn").addEventListener("click", handleFax);
@@ -1824,6 +1953,7 @@
     $("postDrawContinueBtn").addEventListener("click", handleFax);
 
     wireTargetChoice();
+    wireBotLevelChoice();
     wireHomeChoices();
 
     const drawRevealEl = $("drawReveal");

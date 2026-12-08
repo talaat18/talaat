@@ -95,6 +95,15 @@
                 </div>
               </div>
             </div>
+            <div class="field">
+              <span>مستوى البوتات</span>
+              <input id="createBotLevel" type="hidden" value="medium" />
+              <div id="botLevelChoice" class="target-choice" role="radiogroup" aria-label="مستوى البوتات">
+                <button type="button" class="target-choice-btn" data-value="easy" role="radio" aria-checked="false">سهل</button>
+                <button type="button" class="target-choice-btn is-on" data-value="medium" role="radio" aria-checked="true">متوسط</button>
+                <button type="button" class="target-choice-btn" data-value="hard" role="radio" aria-checked="false">صعب</button>
+              </div>
+            </div>
             <label class="checkbox-field">
               <input id="createAlwaysUnlocked" type="checkbox" />
               <span>تفعيل كروت الأكشن طوال الجولة (بدلاً من أواخر الجولة/الحسم فقط)</span>
@@ -166,6 +175,7 @@
             <div class="meta-pill">اللاعبون: <strong id="lobbyPlayerCount">0 / 8</strong></div>
             <div class="meta-pill">نقاط الفوز: <strong id="lobbyTargetScore">150</strong></div>
             <div class="meta-pill">كروت الأكشن: <strong id="lobbyActionMode">أواخر الجولة والحسم</strong></div>
+            <div class="meta-pill">مستوى البوتات: <strong id="lobbyBotLevel">متوسط</strong></div>
           </div>
 
           <h3 class="section-title">اللاعبون في الغرفة</h3>
@@ -183,6 +193,14 @@
                   <option value="6">6</option>
                   <option value="7">7</option>
                   <option value="8">8</option>
+                </select>
+              </label>
+              <label class="field-inline">
+                <span>مستوى البوت:</span>
+                <select id="lobbyBotLevelSelect">
+                  <option value="easy">سهل</option>
+                  <option value="medium">متوسط</option>
+                  <option value="hard">صعب</option>
                 </select>
               </label>
               <button id="addBotBtn" class="btn btn-sky" type="button">🤖 إضافة روبوت (Bot)</button>
@@ -374,7 +392,17 @@
       <div class="modal-header">
         <h3 id="resultModalTitle">نتيجة الجولة</h3>
       </div>
+      <div id="resultHero" class="result-hero hidden">
+        <div class="hero-mark" id="resultHeroMark">✓</div>
+        <div class="hero-text" id="resultHeroText"></div>
+        <div class="hero-delta" id="resultHeroDelta"></div>
+      </div>
+
       <div id="resultModalBanner" class="result-banner"></div>
+
+      <h4 class="standings-title">الترتيب العام</h4>
+      <div id="resultStandings" class="result-standings"></div>
+
       <div id="resultWhyBox" class="why-box"></div>
       <div id="resultPlayersTable" class="result-players-table"></div>
       <div id="resultModalFooter" class="modal-footer"></div>

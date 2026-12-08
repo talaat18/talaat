@@ -4697,3 +4697,422 @@ body:not(.in-game) .btn-ghost {
   border: 1px solid rgba(201, 162, 39, 0.45);
   color: #f4e3b2;
 }
+
+/* ==========================================================================
+   ROUND 4: LOBBY CONTRAST AND A RESULT SCREEN YOU CAN READ IN A GLANCE
+   ========================================================================== */
+
+body:not(.in-game) .invite-banner {
+  background: linear-gradient(180deg, rgba(201, 162, 39, 0.22), rgba(201, 162, 39, 0.08));
+  border: 1px solid rgba(201, 162, 39, 0.6);
+  color: #f6eeda;
+  border-radius: 16px;
+}
+
+body:not(.in-game) .invite-label {
+  color: #d8c79a;
+  font-weight: 800;
+}
+
+body:not(.in-game) .invite-code {
+  color: #f8edcd;
+  letter-spacing: 3px;
+  text-shadow: 0 0 20px rgba(232, 207, 138, 0.4);
+}
+
+body:not(.in-game) .meta-pill {
+  background: rgba(6, 16, 29, 0.75);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: #e6d8b4;
+}
+
+body:not(.in-game) .meta-pill strong {
+  color: #f8edcd;
+}
+
+body:not(.in-game) .section-title {
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .lobby-player-card {
+  background: linear-gradient(180deg, rgba(23, 57, 95, 0.9), rgba(9, 25, 44, 0.94));
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  color: #f6eeda;
+}
+
+body:not(.in-game) .lobby-player-card.is-self {
+  border-color: #e8cf8a;
+  background: linear-gradient(180deg, rgba(201, 162, 39, 0.22), rgba(9, 25, 44, 0.94));
+}
+
+body:not(.in-game) .player-name-row {
+  color: #f8edcd;
+  font-weight: 900;
+}
+
+body:not(.in-game) .badge-emerald {
+  background: rgba(52, 211, 153, 0.2);
+  border: 1px solid rgba(110, 231, 183, 0.6);
+  color: #a7f3d0;
+}
+
+body:not(.in-game) .badge-danger {
+  background: rgba(248, 113, 113, 0.18);
+  border: 1px solid rgba(252, 165, 165, 0.6);
+  color: #fecaca;
+}
+
+body:not(.in-game) .field-inline span {
+  color: #d8c79a;
+}
+
+body:not(.in-game) .field-inline select {
+  background: rgba(6, 16, 29, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: #f6eeda;
+}
+
+body:not(.in-game) .wait-banner {
+  background: rgba(201, 162, 39, 0.14);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .btn-danger-soft {
+  background: rgba(248, 113, 113, 0.16);
+  border: 1px solid rgba(252, 165, 165, 0.5);
+  color: #fecaca;
+}
+
+body:not(.in-game) .log-item {
+  background: rgba(255, 255, 255, 0.05);
+  color: #f0e6cd;
+  border-right-color: rgba(201, 162, 39, 0.6);
+}
+
+body:not(.in-game) .log-item.kind-done {
+  background: rgba(217, 180, 74, 0.16);
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .log-item.kind-bust {
+  background: rgba(176, 58, 46, 0.2);
+  color: #f6d5d0;
+}
+
+body:not(.in-game) .muted-note,
+body:not(.in-game) .invite-buttons .btn-soft {
+  color: #cdbb92;
+}
+
+/* --- Result screen: one big mark, then the round, then the standings --- */
+.result-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 14px 16px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.result-hero.is-win {
+  background: radial-gradient(circle at 50% 0%, rgba(52, 211, 153, 0.3), rgba(6, 78, 59, 0.12));
+  border: 1px solid rgba(52, 211, 153, 0.6);
+}
+
+.result-hero.is-loss {
+  background: radial-gradient(circle at 50% 0%, rgba(248, 113, 113, 0.3), rgba(127, 29, 29, 0.12));
+  border: 1px solid rgba(248, 113, 113, 0.6);
+}
+
+.hero-mark {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 3.2rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  animation: heroPop 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+
+.is-win .hero-mark {
+  background: linear-gradient(180deg, #34d399, #059669);
+  box-shadow: 0 0 44px rgba(52, 211, 153, 0.6), inset 0 -5px 0 rgba(0, 0, 0, 0.18);
+}
+
+.is-loss .hero-mark {
+  background: linear-gradient(180deg, #f87171, #b91c1c);
+  box-shadow: 0 0 44px rgba(248, 113, 113, 0.55), inset 0 -5px 0 rgba(0, 0, 0, 0.18);
+}
+
+@keyframes heroPop {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.hero-text {
+  font-size: 1.6rem;
+  font-weight: 900;
+}
+
+.is-win .hero-text {
+  color: #a7f3d0;
+}
+
+.is-loss .hero-text {
+  color: #fecaca;
+}
+
+.hero-delta {
+  font-size: 0.95rem;
+  font-weight: 900;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.is-win .hero-delta {
+  color: #6ee7b7;
+}
+
+.is-loss .hero-delta {
+  color: #fca5a5;
+}
+
+.standings-title {
+  margin: 6px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #e8cf8a;
+}
+
+.result-standings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.standing-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(201, 162, 39, 0.25);
+  color: #f6eeda;
+}
+
+.standing-row.is-self {
+  border-color: rgba(232, 207, 138, 0.75);
+  background: rgba(232, 207, 138, 0.14);
+}
+
+.standing-pos {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.8rem;
+  background: rgba(201, 162, 39, 0.25);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  color: #f8edcd;
+}
+
+.standing-name {
+  flex: 1;
+  font-weight: 800;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standing-move {
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.moved-up .standing-move {
+  color: #6ee7b7;
+}
+
+.moved-down .standing-move {
+  color: #fca5a5;
+}
+
+.standing-score {
+  font-weight: 900;
+  font-size: 1.05rem;
+  color: #f8edcd;
+}
+
+@keyframes rowRise {
+  from {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes rowFall {
+  from {
+    transform: translateY(-18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.moved-up {
+  animation: rowRise 0.5s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+.moved-down {
+  animation: rowFall 0.5s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+/* ===== ROUND 4B: navy surfaces inside the result dialog, tighter hero ===== */
+body.in-game .result-banner {
+  background: linear-gradient(180deg, #10273f, #0a1a2c);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #d6ffe9;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+body.in-game .result-banner.is-penalty {
+  background: linear-gradient(180deg, #33141b, #1c0b12);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #ffdcdc;
+}
+
+body.in-game .why-box {
+  background: linear-gradient(180deg, #10273f, #0a1a2c);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: #f2e8d0;
+}
+
+body.in-game .why-box.is-loss {
+  background: linear-gradient(180deg, #33141b, #1c0b12);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #ffe6e6;
+}
+
+body.in-game .why-box h4 {
+  color: #f0dca6;
+}
+
+body.in-game .result-row {
+  background: linear-gradient(180deg, #10273f, #0a1a2c);
+  border: 1px solid rgba(201, 162, 39, 0.32);
+  color: #f6eeda;
+}
+
+body.in-game .result-row.is-winner {
+  background: linear-gradient(180deg, #17364f, #0d2237);
+  border: 1px solid rgba(232, 207, 138, 0.8);
+  box-shadow: 0 0 0 1px rgba(232, 207, 138, 0.25) inset;
+}
+
+body.in-game .result-row .muted,
+body.in-game .result-row small {
+  color: #b9c8d8;
+}
+
+.result-hero {
+  padding: 14px 12px 12px;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.hero-mark {
+  width: 92px;
+  height: 92px;
+  font-size: 2.9rem;
+}
+
+.hero-text {
+  font-size: 1.45rem;
+}
+
+.standings-title {
+  margin: 2px 0 6px;
+}
+
+.result-standings {
+  margin-bottom: 12px;
+}
+
+@media (max-height: 700px) {
+  .hero-mark {
+    width: 78px;
+    height: 78px;
+    font-size: 2.5rem;
+  }
+
+  .hero-text {
+    font-size: 1.3rem;
+  }
+
+  .result-hero {
+    padding: 10px 10px 10px;
+  }
+
+  .standing-row {
+    padding: 8px 10px;
+  }
+}
+
+.standing-row.is-self {
+  background: linear-gradient(180deg, #1b3350, #12253a);
+  border: 1px solid rgba(232, 207, 138, 0.85);
+  box-shadow: 0 0 0 1px rgba(232, 207, 138, 0.3) inset;
+}
+
+.standing-row.is-self .standing-name {
+  color: #f8edcd;
+}
+
+/* The invite banner sits on navy in both the lobby and the table: solid navy,
+   gold rule, gold code. No translucent wash that turns olive over the panel. */
+body:not(.in-game) .invite-banner,
+body.in-game .invite-banner {
+  background: linear-gradient(180deg, #16344f, #0a1c2f);
+  border: 1px solid rgba(201, 162, 39, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -18px 30px rgba(0, 0, 0, 0.18);
+  color: #f6eeda;
+}
+
+body:not(.in-game) .invite-label,
+body.in-game .invite-label {
+  color: #e8cf8a;
+  font-weight: 800;
+}
+
+body:not(.in-game) .invite-code,
+body.in-game .invite-code {
+  color: #ffe9b0;
+  text-shadow: 0 0 18px rgba(232, 207, 138, 0.45);
+}
