@@ -80,6 +80,9 @@ BOT_LEVEL_LABELS: Dict[str, str] = {
 AVG_NUMBER_VALUE = sum(DECK_NUMBERS) / len(DECK_NUMBERS)
 # How much a final-lap turn is worth to an opponent who is behind and has to draw.
 FINAL_LAP_DRAW_VALUE = 3.0
+# Pressing Done freezes the hand, so a challenger that still has a lap turn to
+# spend gives up a draw worth about this much. Its margin has to cover that.
+FROZEN_PRESS_COST = 2.0
 # How far ahead of the field the hard bot wants to be before it calls Done, in
 # standard deviations of the opponents' possible hands. Tuned by simulation.
 # Pressing Done now wins the round outright when nobody else presses, so the hard
@@ -125,6 +128,9 @@ class Player:
     action_used_this_round: bool = False
     duplicate_shield: bool = True
     fax_used: int = 0
+    # True when this player pressed Done before taking their final-lap draw, so the
+    # round report can say their hand was frozen at that moment.
+    froze_draw: bool = False
     turns_taken: int = 0
     busted_count: int = 0
     connected: bool = True
@@ -501,6 +507,7 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
         player.duplicate_shield = True
         player.fax_used = 0
         player.turns_taken = 0
+        player.froze_draw = False
 
     # Rotate starting player each round for fairness.
     room.current_turn_index = (room.round_number - 1) % len(room.players)
@@ -674,6 +681,10 @@ def _advance_turn(room: Room) -> None:
         if current and room.final_lap_queue and room.final_lap_queue[0] == current.id:
             room.final_lap_queue.pop(0)
 
+        # A player who pressed Done has a frozen hand: no last draw for them.
+        while room.final_lap_queue and room.final_lap_queue[0] in room.done_pressers:
+            room.final_lap_queue.pop(0)
+
         if not room.final_lap_queue:
             _begin_action_phase(room)
             return
@@ -762,6 +773,8 @@ def handle_turn_timeout(room: Room) -> bool:
 
 def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
     player = _require_players_turn(room, player_id)
+    if room.done_caller_id is not None and player.id in room.done_pressers:
+        raise GameError("إنت دست «Done» — إيدك اتقفلت ومفيش سحب تاني في اللفة الأخيرة.")
     if room.pending_action_choice:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
@@ -1027,11 +1040,30 @@ def declare_done(room: Room, player_id: str) -> None:
         if player.id == room.done_caller_id:
             raise GameError("إنت اللي بدأت اللفة الأخيرة بالفعل.")
         room.done_pressers.append(player.id)
+        # Pressing Done freezes the hand: the player gives up their final-lap draw,
+        # so their hand is compared exactly as it stood when they pressed.
+        is_current = room.current_player() is not None and room.current_player().id == player.id
+        owes_draw = player.id in room.final_lap_queue
+        if owes_draw:
+            room.final_lap_queue.remove(player.id)
+            player.froze_draw = True
         room.add_log(
             "done",
-            f"⚔️ {player.name} داس «Done» كمان! دلوقتي المقارنة بين {len(room.done_pressers)} لاعبين.",
+            f"⚔️ {player.name} داس «Done» كمان وورقه اتقفل عند {player.hand_sum()}! "
+            f"دلوقتي المقارنة بين {len(room.done_pressers)} لاعبين.",
         )
         room.set_event("done", actor_id=player.id)
+        if is_current and owes_draw:
+            # The press ends their turn: they do not draw in this lap at all.
+            if not room.final_lap_queue:
+                _begin_action_phase(room)
+                return
+            next_id = room.final_lap_queue[0]
+            for idx, p in enumerate(room.players):
+                if p.id == next_id:
+                    room.current_turn_index = idx
+                    break
+            _reset_turn_timer(room)
         room.version += 1
         return
 
@@ -1281,6 +1313,11 @@ def _explain_round(room: Room, player: Player, result: Dict[str, Any]) -> List[s
     for act in own[:2]:
         reasons.append(act["actor_msg"])
 
+    if result.get("froze_draw"):
+        reasons.append(
+            f"دست Done قبل ما تسحب، فورقك وقف عند {result['hand_sum']} ومفيش سحب تاني في اللفة الأخيرة."
+        )
+
     return reasons
 
 
@@ -1355,6 +1392,7 @@ def _finish_round(room: Room, reason: str) -> None:
                 "is_done_caller": (p.id == room.done_caller_id),
                 "pressed_done": (p.id in room.done_pressers),
                 "presser_count": len(room.done_pressers),
+                "froze_draw": p.froze_draw,
                 "is_round_winner": False,
             }
         )
@@ -1772,12 +1810,17 @@ def _bot_should_counter_done(room: Room, bot: Player, level: str) -> bool:
     spread = 1.0
     for p in pressers:
         mean, sd = _opponent_hand_stats(room, bot, len(p.hand))
-        # Each presser still gets its final-lap turn, and the action phase can
-        # hand a whole hand over, so aim above a plain projection.
-        projected = mean + FINAL_LAP_DRAW_VALUE
+        # A presser's hand froze when it pressed, so it takes no more cards: the
+        # bar to beat is its hand as it stands, not a hand plus another draw.
+        projected = mean
         if projected >= best_projected:
             best_projected = projected
             spread = sd
+
+    # Pressing now spends this bot's own last draw, so while it still owes one it
+    # wants a real edge rather than a coin flip.
+    if bot.id in room.final_lap_queue:
+        best_projected += FROZEN_PRESS_COST
 
     if level == BOT_EASY:
         return my_sum >= 45 and my_sum > best_projected + 8
@@ -2059,17 +2102,15 @@ def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
     if room.awaiting_post_draw_done_choice:
         if _bot_should_declare_done(room, bot, level):
             declare_done(room, bot.id)
-        elif _bot_should_counter_done(room, bot, level):
-            declare_done(room, bot.id)
-            pass_fax(room, bot.id)
-        else:
-            pass_fax(room, bot.id)
+            return True
+        pass_fax(room, bot.id)
         return True
 
     # 1b. Final lap: join the showdown when this hand should beat the pressers.
-    # Pressing Done does not end the turn, so the bot still draws or passes below.
+    # Pressing freezes the hand and ends the turn, so nothing else happens here.
     if _bot_should_counter_done(room, bot, level):
         declare_done(room, bot.id)
+        return True
 
     # 2. Already holding a Done-able hand at the start of its turn.
     if _bot_should_declare_done(room, bot, level):
