@@ -3,6 +3,56 @@
 
   const SESSION_KEY = "talaat_session_v1";
 
+  const ACTION_LABELS = {
+    thief: "الحرامي",
+    swap: "التبديل",
+    shield: "الحماية",
+  };
+
+  const ACTION_ICONS = { thief: "🕵️", swap: "🔄", shield: "🛡️" };
+
+  // Inline SVG art so the action cards stay sharp at any size with no assets.
+  const ACTION_ART = {
+    thief: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M32 5c-11.5 0-20 8.5-20 20v11c0 12.5 8.5 23 20 23s20-10.5 20-23V25C52 13.5 43.5 5 32 5z" fill="#0b1030" stroke="#e879f9" stroke-width="2.6"/>
+      <path d="M13 27c5-4 10-5 19-5s14 1 19 5" stroke="#e879f9" stroke-width="2" opacity=".55" fill="none"/>
+      <ellipse cx="24" cy="33" rx="5.2" ry="3.4" fill="#f5d0fe"/>
+      <ellipse cx="40" cy="33" rx="5.2" ry="3.4" fill="#f5d0fe"/>
+      <circle cx="24" cy="33" r="1.7" fill="#4c1d95"/>
+      <circle cx="40" cy="33" r="1.7" fill="#4c1d95"/>
+      <rect x="23" y="42" width="18" height="15" rx="3" fill="#fdf4ff" stroke="#c026d3" stroke-width="2"/>
+      <path d="M27 50h10" stroke="#c026d3" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    swap: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="7" y="19" width="17" height="25" rx="3.5" transform="rotate(-13 15.5 31.5)" fill="#22d3ee" stroke="#ecfeff" stroke-width="2.2"/>
+      <rect x="40" y="17" width="17" height="25" rx="3.5" transform="rotate(13 48.5 29.5)" fill="#0e7490" stroke="#ecfeff" stroke-width="2.2"/>
+      <path d="M20 49c8 5.5 18 5.5 25-1.5" stroke="#f0f9ff" stroke-width="3" stroke-linecap="round" fill="none"/>
+      <path d="M39 44l7 3.5-7 3.5" stroke="#f0f9ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>`,
+    shield: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M32 5l21 7.5V30c0 13.5-9 23.5-21 29C20 53.5 11 43.5 11 30V12.5L32 5z" fill="#053b2c" stroke="#6ee7b7" stroke-width="2.6"/>
+      <path d="M32 11.5l15 5.4V30c0 10.4-6.2 18.2-15 23-8.8-4.8-15-12.6-15-23V16.9l15-5.4z" fill="#10b981" opacity=".5"/>
+      <path d="M23.5 31.5l6.2 6.2L41 24.6" stroke="#ecfdf5" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>`,
+  };
+
+  const ACTION_DESCS = {
+    thief: "اسرق ورقة من لاعب تختاره",
+    swap: "بدّل ورقك كله مع لاعب",
+    shield: "تحميك من الحرامي",
+  };
+
+
+  // One place for the motion timings so every effect can be slowed together.
+  const FX = {
+    fly: 1050,        // deck -> hand, hand -> discard, seat -> seat
+    flyFast: 620,     // short hops inside your own hand
+    flipIn: 1100,     // a freshly drawn number card turning face up
+    bustStagger: 200, // gap between the cards of a busted hand
+    swapGap: 330,     // gap between the two halves of an action swap
+    confetti: 1250,
+  };
+
   const PERIMETER_SLOTS = {
     1: ["tc"],
     2: ["tr", "tl"],
@@ -22,13 +72,16 @@
     soundEnabled: true,
     busy: false,
     lastLogIdSeen: 0,
+    lastActionKey: null,
     lastEventIdSeen: 0,
     lastHandLength: 0,
     flipNewestCard: false,
-    trackerVisible: true,
+    // The 1-12 discard tracker eats a phone screen, so it starts folded there and
+    // the hand stays visible without scrolling. The 📊 تتبع button opens it.
+    trackerVisible: false,
     // On a phone the round log takes a full screen below the table, so it starts
     // collapsed there; the top-bar toggle opens it. Desktop keeps it visible.
-    sidebarVisible: !(window.matchMedia && window.matchMedia("(max-width: 699px)").matches),
+    sidebarVisible: false,
     turnDeadlineMs: 0,
     lastTimerBeepSec: -1,
     audioCtx: null,
@@ -111,14 +164,53 @@
     osc.stop(t0 + duration + 0.02);
   }
 
-  function sfxCardDraw(isSelf) {
-    // Crisp paper card slide off the deck + gentle snap
-    playNoiseSweep(0.09, 2200, 750, 0.22, 0);
-    playNote(260, 140, 0.06, "triangle", 0.06, 0.01);
-    if (isSelf) {
-      // Bright flip pop when card reveals in your hand
-      playNote(520, 760, 0.08, "sine", 0.06, 0.07);
+  // iOS/Safari only opens audio output inside a real gesture, and re-suspends it
+  // after a while, so this runs on every tap instead of once.
+  function unlockAudio() {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
     }
+    try {
+      // A silent one-sample tick is what actually flips Safari out of suspended.
+      const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (_) {
+      /* nothing else to do */
+    }
+  }
+
+  function sfxCardDraw(isSelf) {
+    // Paper sliding off the deck: a soft wide sweep, the corner catching, then the snap.
+    playNoiseSweep(0.34, 1400, 3600, 0.17, 0);
+    playNoiseSweep(0.2, 2800, 800, 0.13, 0.16);
+    playNote(230, 130, 0.1, "triangle", 0.05, 0.02);
+    if (isSelf) {
+      // Bright flip pop when the card turns face up in your hand
+      playNote(560, 840, 0.14, "sine", 0.055, 0.3);
+    }
+  }
+
+  function sfxActionCardPickup(isSelf) {
+    sfxCardDraw(isSelf);
+    playNote(700, 1050, 0.18, "triangle", 0.07, 0.16);
+  }
+
+  function sfxActionChoicePrompt() {
+    playNote(520, 520, 0.11, "sine", 0.07, 0);
+    playNote(700, 700, 0.11, "sine", 0.07, 0.13);
+    playNote(900, 900, 0.16, "sine", 0.07, 0.26);
+  }
+
+  function sfxActionSwap() {
+    playNoiseSweep(0.24, 800, 2600, 0.16, 0);
+    playNote(420, 860, 0.2, "triangle", 0.09, 0.08);
+    playNoiseSweep(0.26, 2400, 620, 0.14, 0.26);
+    playNote(300, 180, 0.18, "triangle", 0.06, 0.34);
   }
 
   function sfxCardBust(isSelf) {
@@ -284,6 +376,9 @@
         const ev = roomData.last_event;
         const isSelf = ev.actor_id === state.playerId;
         if (ev.type === "draw") sfxCardDraw(isSelf);
+        else if (ev.type === "action_drawn") sfxActionCardPickup(isSelf);
+        else if (ev.type === "action_choice") sfxActionChoicePrompt();
+        else if (ev.type === "action_choice_made") sfxActionSwap();
         else if (ev.type === "bust") sfxCardBust(isSelf);
         else if (ev.type === "shield_save") sfxShieldSave();
         else if (ev.type === "fax") sfxFax();
@@ -317,17 +412,22 @@
     const end = centerOf(toEl);
     if (!start || !end) return;
 
+    const dur = options.duration || FX.fly;
     const fx = $("fxLayer");
     const card = document.createElement("div");
-    card.className = options.num
-      ? `fx-card card-num-${options.num}`
-      : "fx-card fx-card-back";
     if (options.num) {
+      card.className = `fx-card card-num-${options.num}`;
       card.textContent = String(options.num);
+    } else if (options.action) {
+      card.className = `fx-card fx-card-action action-${options.action}`;
+      card.textContent = ACTION_ICONS[options.action] || "⚡";
+    } else {
+      card.className = "fx-card fx-card-back";
     }
 
     card.style.left = `${start.x - 34}px`;
     card.style.top = `${start.y - 48}px`;
+    card.style.transition = `transform ${dur}ms cubic-bezier(0.2, 0.85, 0.3, 1), opacity 240ms ease`;
     card.style.transform = `translate(0px, 0px) scale(${options.startScale || 0.85}) rotate(${options.startRot || 0}deg)`;
     fx.appendChild(card);
 
@@ -342,7 +442,6 @@
     });
 
     setTimeout(() => {
-      card.style.transition = "opacity 0.16s ease";
       card.style.opacity = "0";
       if (options.bounceDiscard) {
         const pile = $("discardPileVisual");
@@ -352,8 +451,9 @@
           pile.classList.add("discard-impact");
         }
       }
-      setTimeout(() => card.remove(), 170);
-    }, 640);
+    }, Math.max(120, dur - 210));
+
+    setTimeout(() => card.remove(), dur + 80);
   }
 
   function spawnShieldPulse(targetEl) {
@@ -364,7 +464,7 @@
     ring.style.left = `${pos.x}px`;
     ring.style.top = `${pos.y}px`;
     $("fxLayer").appendChild(ring);
-    setTimeout(() => ring.remove(), 700);
+    setTimeout(() => ring.remove(), 1000);
   }
 
   function spawnConfettiBurst(targetEl) {
@@ -392,15 +492,68 @@
           piece.style.opacity = "0";
         });
       });
-      setTimeout(() => piece.remove(), 900);
+      setTimeout(() => piece.remove(), FX.confetti + 120);
     }
+  }
+
+  let drawRevealTimer = null;
+
+  function hideDrawReveal() {
+    const wrap = $("drawReveal");
+    if (!wrap) return;
+    wrap.classList.remove("is-on");
+    setTimeout(() => wrap.classList.add("hidden"), 200);
+  }
+
+  // Holds the card the player just drew on screen, big, for three seconds.
+  function showDrawReveal(kind, payload, variant) {
+    const wrap = $("drawReveal");
+    const cardEl = $("drawRevealCard");
+    const labelEl = $("drawRevealLabel");
+    if (!wrap || !cardEl || !labelEl) return;
+
+    wrap.classList.remove("hidden", "is-bust");
+    cardEl.className = "draw-reveal-card";
+    cardEl.textContent = "";
+
+    if (kind === "action") {
+      cardEl.classList.add("is-action", `action-${payload}`);
+      cardEl.innerHTML =
+        `<div class="dr-art">${ACTION_ART[payload] || ACTION_ICONS[payload] || "⚡"}</div>` +
+        `<div class="dr-bar"><strong>${ACTION_LABELS[payload] || ""}</strong><small>${ACTION_DESCS[payload] || ""}</small></div>`;
+      labelEl.textContent = "سحبت كرت أكشن";
+    } else {
+      const num = Number(payload);
+      if (!num) return;
+      cardEl.classList.add("is-num", `card-num-${num}`);
+      cardEl.textContent = String(num);
+      if (variant === "bust") {
+        wrap.classList.add("is-bust");
+        labelEl.textContent = `سحبت ${num} تاني — مكرر! راحت كل ورقك`;
+      } else if (variant === "shield") {
+        labelEl.textContent = `سحبت ${num} تاني — الحماية أنقذتك`;
+      } else {
+        labelEl.textContent = `سحبت ${num}`;
+      }
+    }
+
+    wrap.setAttribute("aria-hidden", "false");
+    requestAnimationFrame(() => wrap.classList.add("is-on"));
+    clearTimeout(drawRevealTimer);
+    drawRevealTimer = setTimeout(hideDrawReveal, 3000);
   }
 
   function triggerEventAnimation(ev) {
     const deckEl = $("deckClickTarget");
     const discardEl = $("discardCenterPile");
 
+    const iAmActor = ev.actor_id === state.playerId;
+    const viewer = getViewer();
+
     if (ev.type === "draw") {
+      if (iAmActor && state.room && state.room.phase === "playing" && viewer && viewer.hand.length) {
+        showDrawReveal("num", viewer.hand[viewer.hand.length - 1]);
+      }
       const targetEl = getActorTargetEl(ev.actor_id);
       spawnFlyingCard(deckEl, targetEl, {
         startScale: 0.95,
@@ -408,6 +561,10 @@
         endRot: ev.actor_id === state.playerId ? 0 : 12,
       });
     } else if (ev.type === "bust") {
+      if (iAmActor) {
+        const cards = ev.cards || [];
+        showDrawReveal("num", cards[cards.length - 1], "bust");
+      }
       const actorEl = getActorTargetEl(ev.actor_id);
       if (actorEl) {
         actorEl.classList.remove("shake-bust");
@@ -426,7 +583,7 @@
               endRot: (idx - 2) * 14,
               bounceDiscard: idx === cards.length - 1,
             });
-          }, 180 + idx * 95);
+          }, 220 + idx * FX.bustStagger);
         });
       }
     } else if (ev.type === "thief") {
@@ -451,8 +608,40 @@
       spawnFlyingCard(aEl, bEl, { startRot: -10, endRot: 18 });
       setTimeout(() => {
         spawnFlyingCard(bEl, aEl, { startRot: 10, endRot: -18 });
-      }, 110);
+      }, FX.swapGap);
+    } else if (ev.type === "action_drawn") {
+      if (iAmActor && state.room && state.room.phase === "playing" && viewer && viewer.action_card) {
+        showDrawReveal("action", viewer.action_card);
+      }
+      const targetEl =
+        ev.actor_id === state.playerId ? $("myActionCardBox") : getActorTargetEl(ev.actor_id);
+      spawnFlyingCard(deckEl, targetEl, { startRot: 14, endRot: -6, endScale: 0.94 });
+    } else if (ev.type === "action_choice") {
+      const newEl = $("actionChoiceNew");
+      const heldEl = $("actionChoiceHeld");
+      if (ev.actor_id === state.playerId && newEl && heldEl) {
+        // The drawn card and the one already in hand meet face to face.
+        spawnFlyingCard(deckEl, newEl, { startRot: 16, endRot: 0, endScale: 0.9, duration: FX.flyFast + 220 });
+        spawnFlyingCard(deckEl, heldEl, { startRot: -16, endRot: 0, endScale: 0.9, duration: FX.flyFast + 220 });
+        setTimeout(() => {
+          const box = $("actionChoiceBox");
+          if (box) {
+            box.classList.remove("choice-pop");
+            void box.offsetWidth;
+            box.classList.add("choice-pop");
+          }
+        }, FX.flyFast + 120);
+      } else {
+        spawnFlyingCard(deckEl, getActorTargetEl(ev.actor_id), { endRot: 8 });
+      }
+    } else if (ev.type === "action_choice_made") {
+      spawnFlyingCard($("myActionCardBox"), discardEl, {
+        action: ev.discarded,
+        endRot: 16,
+        bounceDiscard: true,
+      });
     } else if (ev.type === "shield_save") {
+      if (iAmActor) showDrawReveal("num", ev.card, "shield");
       const actorEl = getActorTargetEl(ev.actor_id);
       spawnShieldPulse(ev.actor_id === state.playerId ? $("myHandPanel") : actorEl);
       setTimeout(() => {
@@ -513,6 +702,44 @@
     }
   }
 
+  // Target score is picked from three buttons instead of typed in.
+  const TARGET_SCORE_KEY = "talaat_target_score_v1";
+
+  function syncTargetChoice(value) {
+    const group = $("targetChoice");
+    const input = $("createTargetScore");
+    if (!group || !input) return;
+    const chosen = String(value);
+    input.value = chosen;
+    group.querySelectorAll(".target-choice-btn").forEach((btn) => {
+      const on = btn.dataset.value === chosen;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    try {
+      localStorage.setItem(TARGET_SCORE_KEY, chosen);
+    } catch (_) {
+      /* private mode */
+    }
+  }
+
+  function wireTargetChoice() {
+    const group = $("targetChoice");
+    if (!group) return;
+    group.addEventListener("click", (event) => {
+      const btn = event.target.closest(".target-choice-btn");
+      if (!btn) return;
+      syncTargetChoice(btn.dataset.value);
+    });
+    let saved = "150";
+    try {
+      saved = localStorage.getItem(TARGET_SCORE_KEY) || "150";
+    } catch (_) {
+      /* private mode */
+    }
+    syncTargetChoice(["100", "150", "200"].includes(saved) ? saved : "150");
+  }
+
   function render() {
     const homeEl = $("homeScreen");
     const lobbyEl = $("lobbyScreen");
@@ -520,6 +747,9 @@
     const leaveBtn = $("leaveSessionBtn");
 
     syncSidebarVisibility();
+
+    // The play surface takes over the whole viewport (arcade shell, no page scroll).
+    document.body.classList.toggle("in-game", !!state.room && state.room.phase !== "lobby");
 
     if (!state.room) {
       homeEl.classList.remove("hidden");
@@ -626,6 +856,9 @@
     $("gameRoundNumber").textContent = String(room.round_number);
     $("gameTargetScore").textContent = String(room.target_score);
     $("deckBigCount").textContent = String(room.deck_count);
+    if ($("deckActionCount")) {
+      $("deckActionCount").textContent = String(room.action_deck_count ?? 0);
+    }
 
     const lapsBadge = $("lapsBadge");
     const lapsDone = Number(room.laps_completed || 0);
@@ -650,10 +883,19 @@
     const currentPlayer = room.players.find((p) => p.id === room.current_turn_player_id);
     const turnBanner = $("turnBanner");
     if (room.phase === "playing") {
-      if (isMyTurn) {
+      const choiceHolder = room.action_choice_player_id
+        ? room.players.find((p) => p.id === room.action_choice_player_id)
+        : null;
+      if (room.action_choice) {
+        turnBanner.textContent = "⚡ اختر كرت الأكشن اللي تحتفظ به";
+        turnBanner.className = "turn-banner my-turn";
+      } else if (choiceHolder && !isMyTurn) {
+        turnBanner.textContent = `⚡ ${choiceHolder.name} بيختار كرت أكشن...`;
+        turnBanner.className = "turn-banner";
+      } else if (isMyTurn) {
         turnBanner.textContent = room.awaiting_post_draw_done_choice
           ? "🎯 دورك: أعلن Done أو أنهِ الدور!"
-          : "🎯 دورك! اضغط على كومة السحب أو اختر فاكس";
+          : "🎯 دورك! اسحب من الكومة";
         turnBanner.className = "turn-banner my-turn";
       } else {
         turnBanner.textContent = `⏳ دور: ${currentPlayer ? currentPlayer.name : "..."}`;
@@ -678,6 +920,7 @@
       room.phase === "playing" &&
       isMyTurn &&
       !room.awaiting_post_draw_done_choice &&
+      !room.action_choice &&
       room.deck_count > 0 &&
       !state.busy;
     const deckBtn = $("deckClickTarget");
@@ -820,6 +1063,20 @@
       });
     }
 
+    const actionRow = $("actionDiscardRow");
+    if (actionRow) {
+      const spent = room.action_discard || [];
+      actionRow.innerHTML = "";
+      actionRow.classList.toggle("hidden", spent.length === 0);
+      spent.slice(-5).forEach((type) => {
+        const chip = document.createElement("span");
+        chip.className = `action-discard-chip action-${type}`;
+        chip.textContent = ACTION_ICONS[type] || "⚡";
+        chip.title = `كرت أكشن في المرمى: ${ACTION_LABELS[type] || ""}`;
+        actionRow.appendChild(chip);
+      });
+    }
+
     const drawer = $("discardTrackerDrawer");
     drawer.classList.toggle("hidden", !state.trackerVisible);
     const grid = $("discardTrackerGrid");
@@ -842,6 +1099,8 @@
 
   function renderMyHand(room, viewer) {
     if (!viewer) return;
+
+    renderActionChoice(room);
 
     $("myAvatarBadge").textContent = (viewer.name || "أ").slice(0, 1);
     $("myPlayerName").textContent = viewer.name;
@@ -891,7 +1150,7 @@
 
         const bottomCorner = document.createElement("span");
         bottomCorner.className = "card-footer";
-        bottomCorner.textContent = freq[n] > 1 ? "مكرر!" : String(n);
+        bottomCorner.textContent = freq[n] > 1 ? "مكرر!" : "◆";
 
         card.appendChild(topCorner);
         card.appendChild(center);
@@ -901,71 +1160,78 @@
     }
     state.flipNewestCard = false;
 
-    // 8th Action Card Dock
+    // Action card dock: a real card, drawn from the deck, tapped to play.
     const actionBox = $("myActionCardContent");
     actionBox.innerHTML = "";
+    const actionKey = `${room.round_number}:${viewer.action_card || ""}`;
+    const justDrewAction = state.lastActionKey !== actionKey;
+    state.lastActionKey = actionKey;
+
     if (!viewer.action_card) {
-      const none = document.createElement("span");
-      none.className = "muted-note";
-      none.textContent = viewer.action_used_this_round
-        ? "تم استخدام كرت الأكشن في هذه الجولة."
-        : "لا يوجد كرت أكشن متاح.";
-      actionBox.appendChild(none);
+      const emptySlot = document.createElement("div");
+      emptySlot.className = "act-card act-card--empty";
+      const emptyIcon = document.createElement("span");
+      emptyIcon.className = "act-card-icon";
+      emptyIcon.textContent = viewer.action_used_this_round ? "✅" : "⚡";
+      const emptyName = document.createElement("span");
+      emptyName.className = "act-card-name";
+      emptyName.textContent = viewer.action_used_this_round ? "استخدمته" : "لا كرت";
+      emptySlot.title = viewer.action_used_this_round
+        ? "استخدمت كرت الأكشن في هذه الجولة."
+        : "لا يوجد كرت أكشن — اسحب من الديك وممكن يطلع لك واحد.";
+      emptySlot.appendChild(emptyIcon);
+      emptySlot.appendChild(emptyName);
+      actionBox.appendChild(emptySlot);
     } else {
-      const iconMap = { thief: "🕵️", swap: "🔄", shield: "🛡️" };
-      const cardEl = document.createElement("div");
-      cardEl.className = `action-hero-card action-${viewer.action_card}`;
+      const isShield = viewer.action_card === "shield";
+      const canPlayAction =
+        room.phase === "playing" &&
+        room.is_viewer_turn &&
+        !room.awaiting_post_draw_done_choice &&
+        !room.action_choice &&
+        room.action_cards_unlocked;
 
-      const top = document.createElement("div");
-      top.className = "action-hero-top";
+      const cardEl = document.createElement(isShield ? "div" : "button");
+      if (!isShield) cardEl.type = "button";
+      cardEl.className = `act-card act-card--dock act-card--${viewer.action_card}`;
+      if (justDrewAction) cardEl.classList.add("act-card--drawn");
+      if (isShield) cardEl.classList.add("act-card--passive");
+      cardEl.title = viewer.action_card_description || viewer.action_card_label || "";
 
-      const icon = document.createElement("span");
-      icon.className = "action-hero-icon";
-      icon.textContent = iconMap[viewer.action_card] || "⚡";
+      const corner = document.createElement("span");
+      corner.className = "act-card-corner";
+      corner.textContent = "أكشن";
+      const foil = document.createElement("span");
+      foil.className = "act-card-foil";
+      const actIcon = document.createElement("span");
+      actIcon.className = "act-card-art";
+      actIcon.innerHTML = ACTION_ART[viewer.action_card] || ACTION_ICONS[viewer.action_card] || "⚡";
+      const actName = document.createElement("span");
+      actName.className = "act-card-name";
+      actName.textContent = viewer.action_card_label || "";
+      const actHint = document.createElement("span");
+      actHint.className = "act-card-hint";
+      actHint.textContent = isShield ? "تلقائي" : canPlayAction ? "اضغط للعب" : "في دورك";
 
-      const title = document.createElement("span");
-      title.textContent = viewer.action_card_label;
-
-      top.appendChild(icon);
-      top.appendChild(title);
-
-      const desc = document.createElement("div");
-      desc.className = "action-hero-desc";
-      desc.textContent = viewer.action_card_description || "";
-
-      cardEl.appendChild(top);
-      cardEl.appendChild(desc);
-
-      if (viewer.action_card !== "shield") {
-        const useBtn = document.createElement("button");
-        useBtn.type = "button";
-        useBtn.className = "btn btn-done btn-sm";
-        useBtn.textContent = "⚡ استخدام الكرت الآن";
-        const canPlayAction =
-          room.phase === "playing" &&
-          room.is_viewer_turn &&
-          !room.awaiting_post_draw_done_choice &&
-          room.action_cards_unlocked;
-        useBtn.disabled = !canPlayAction || state.busy;
-        useBtn.addEventListener("click", () => openTargetModal(viewer.action_card));
-        cardEl.appendChild(useBtn);
-      } else {
-        const passiveBadge = document.createElement("span");
-        passiveBadge.className = "badge badge-emerald";
-        passiveBadge.textContent = "🛡️ تعمل تلقائياً ضد الحرامي";
-        cardEl.appendChild(passiveBadge);
+      cardEl.append(corner, foil, actIcon, actName, actHint);
+      if (!isShield) {
+        cardEl.disabled = !canPlayAction || state.busy;
+        cardEl.addEventListener("click", () => {
+          cardEl.classList.add("is-playing");
+          openTargetModal(viewer.action_card);
+        });
       }
-
       actionBox.appendChild(cardEl);
     }
 
     // Turn Controls
     const isTurn = room.phase === "playing" && room.is_viewer_turn;
+    const choosingAction = Boolean(room.action_choice);
     const awaitingChoice = isTurn && room.awaiting_post_draw_done_choice;
 
-    if (awaitingChoice) {
+    if (awaitingChoice || choosingAction) {
       $("turnControls").classList.add("hidden");
-      $("postDrawChoiceBox").classList.remove("hidden");
+      $("postDrawChoiceBox").classList.toggle("hidden", !awaitingChoice);
     } else {
       $("turnControls").classList.remove("hidden");
       $("postDrawChoiceBox").classList.add("hidden");
@@ -980,6 +1246,49 @@
         room.done_caller_id !== null ||
         state.busy;
     }
+  }
+
+  function renderActionChoice(room) {
+    const box = $("actionChoiceBox");
+    const choice = room.action_choice;
+    if (!box) return;
+    if (!choice) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+
+    const build = (slotEl, kind, type, label) => {
+      if (!slotEl) return;
+      slotEl.className = `action-choice-slot action-${type} ${state.busy ? "is-busy" : ""}`;
+      slotEl.innerHTML = "";
+
+      const tag = document.createElement("span");
+      tag.className = "choice-slot-tag";
+      tag.textContent = kind === "new" ? "الكرت الجديد" : "اللي معاك";
+
+      const icon = document.createElement("span");
+      icon.className = "choice-slot-icon";
+      icon.textContent = ACTION_ICONS[type] || "⚡";
+
+      const name = document.createElement("strong");
+      name.className = "choice-slot-name";
+      name.textContent = label || ACTION_LABELS[type] || "";
+
+      const keep = document.createElement("span");
+      keep.className = "choice-slot-keep";
+      keep.textContent = "احتفظ بهذا";
+
+      slotEl.appendChild(tag);
+      slotEl.appendChild(icon);
+      slotEl.appendChild(name);
+      slotEl.appendChild(keep);
+      slotEl.disabled = state.busy;
+      slotEl.onclick = () => handleActionChoice(kind);
+    };
+
+    build($("actionChoiceNew"), "new", choice.drawn, choice.drawn_label);
+    build($("actionChoiceHeld"), "held", choice.held, choice.held_label);
   }
 
   function renderLogList(container, logs) {
@@ -1055,6 +1364,44 @@
       banner.textContent = "❌ إعلان Done خاطئ! تم خصم نصف المجموع الكلي لصاحبه (بحد أدنى 0).";
     } else {
       banner.textContent = "🃏 انتهى ورق الديك! فاز صاحب أعلى مجموع صحيح غير مكرر.";
+    }
+
+    // Plain explanation of how this round was decided for the viewer.
+    const why = $("resultWhyBox");
+    if (why) {
+      why.innerHTML = "";
+      why.classList.remove("is-loss");
+      const mine = summary.results.find((r) => r.player_id === state.playerId);
+      if (mine) {
+        const head = document.createElement("h4");
+        head.textContent = mine.is_round_winner ? "ليه كسبت؟" : "ليه خسرت؟";
+        if (!mine.is_round_winner) why.classList.add("is-loss");
+        why.appendChild(head);
+
+        if (isGameOver) {
+          const finalLine = document.createElement("p");
+          finalLine.className = "why-verdict";
+          finalLine.textContent = mine.is_round_winner
+            ? `وصلت ${mine.new_total} نقطة وخلصت الماتش.`
+            : `رصيدك النهائي ${mine.new_total} نقطة.`;
+          why.appendChild(finalLine);
+        }
+
+        const verdict = document.createElement("p");
+        verdict.className = "why-verdict";
+        verdict.textContent = mine.verdict || "";
+        why.appendChild(verdict);
+
+        if (mine.reasons && mine.reasons.length) {
+          const list = document.createElement("ul");
+          mine.reasons.forEach((text) => {
+            const li = document.createElement("li");
+            li.textContent = text;
+            list.appendChild(li);
+          });
+          why.appendChild(list);
+        }
+      }
     }
 
     const table = $("resultPlayersTable");
@@ -1264,6 +1611,7 @@
 
   async function handleDraw() {
     if (state.busy) return;
+    unlockAudio();
     state.busy = true;
     try {
       const data = await apiFetch(`/api/rooms/${state.roomCode}/draw`, { method: "POST" });
@@ -1275,6 +1623,11 @@
         );
       } else if (data.outcome && data.outcome.busted) {
         showToast(`سحبت الرقم ${data.outcome.drawn} فتكرر! رميت أوراقك وعُدت للصفر.`, "error");
+      } else if (data.outcome && data.outcome.drawn_action) {
+        showToast(
+          `⚡ سحبت كرت أكشن «${ACTION_LABELS[data.outcome.drawn_action] || ""}» ومحفوظ معاك لأواخر الجولة.`,
+          "success"
+        );
       } else if (data.outcome) {
         showToast(`سحبت الرقم ${data.outcome.drawn}`, "success");
       }
@@ -1349,6 +1702,30 @@
     }
   }
 
+  async function handleActionChoice(keep) {
+    if (state.busy) return;
+    unlockAudio();
+    state.busy = true;
+    try {
+      const data = await apiFetch(`/api/rooms/${state.roomCode}/action-choice`, {
+        method: "POST",
+        body: JSON.stringify({ keep }),
+      });
+      state.busy = false;
+      if (data.outcome) {
+        showToast(
+          `⚡ احتفظت بكرت «${ACTION_LABELS[data.outcome.kept_action] || ""}» ورميت الآخر في المرمى.`,
+          "success"
+        );
+      }
+      applyRoomState(data.room);
+    } catch (err) {
+      state.busy = false;
+      showToast(err.message, "error");
+      render();
+    }
+  }
+
   function bindEvents() {
     $("createRoomForm").addEventListener("submit", handleCreateRoom);
     $("joinRoomForm").addEventListener("submit", handleJoinRoom);
@@ -1360,6 +1737,16 @@
     $("doneBtn").addEventListener("click", handleDone);
     $("postDrawDoneBtn").addEventListener("click", handleDone);
     $("postDrawContinueBtn").addEventListener("click", handleFax);
+
+    wireTargetChoice();
+
+    const drawRevealEl = $("drawReveal");
+    if (drawRevealEl) {
+      drawRevealEl.addEventListener("click", () => {
+        clearTimeout(drawRevealTimer);
+        hideDrawReveal();
+      });
+    }
 
     $("toggleTrackerBtn").addEventListener("click", () => {
       state.trackerVisible = !state.trackerVisible;
@@ -1405,12 +1792,21 @@
     $("soundToggleBtn").addEventListener("click", () => {
       state.soundEnabled = !state.soundEnabled;
       $("soundToggleBtn").textContent = state.soundEnabled ? "🔊 الصوت" : "🔇 صامت";
+      if (state.soundEnabled) {
+        // Immediate proof that the phone actually opened its audio output.
+        unlockAudio();
+        playNote(660, 990, 0.16, "triangle", 0.08, 0);
+      }
     });
 
     $("rulesBtn").addEventListener("click", () => $("rulesModal").classList.remove("hidden"));
     $("closeRulesModal").addEventListener("click", () => $("rulesModal").classList.add("hidden"));
     $("closeTargetModal").addEventListener("click", () => $("targetModal").classList.add("hidden"));
-    document.addEventListener("pointerdown", () => ensureAudioCtx(), { once: true });
+    // Audio has to be opened inside a real gesture, and phones re-suspend it later,
+    // so every tap is an opportunity to unlock it again.
+    ["pointerdown", "touchstart", "keydown"].forEach((evt) => {
+      document.addEventListener(evt, unlockAudio, { passive: true });
+    });
   }
 
   async function init() {

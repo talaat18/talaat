@@ -20,7 +20,7 @@
         <div class="brand-logo">T</div>
         <div>
           <h1 class="brand-title">Talaat</h1>
-          <p class="brand-sub">لعبة ورق جماعية سرّية • 2 إلى 8 لاعبين • الهدف 150 نقطة</p>
+          <p class="brand-sub">لعبة ورق جماعية سرّية • 2 إلى 8 لاعبين • الهدف تختاره: 100 أو 150 أو 200</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -67,10 +67,15 @@
                   <option value="8" selected>8 لاعبين</option>
                 </select>
               </label>
-              <label class="field">
+              <div class="field">
                 <span>نقاط الفوز</span>
-                <input id="createTargetScore" type="number" min="30" max="500" step="10" value="150" required />
-              </label>
+                <input id="createTargetScore" type="hidden" value="150" />
+                <div id="targetChoice" class="target-choice" role="radiogroup" aria-label="نقاط الفوز">
+                  <button type="button" class="target-choice-btn" data-value="100" role="radio" aria-checked="false">100</button>
+                  <button type="button" class="target-choice-btn is-on" data-value="150" role="radio" aria-checked="true">150</button>
+                  <button type="button" class="target-choice-btn" data-value="200" role="radio" aria-checked="false">200</button>
+                </div>
+              </div>
             </div>
             <label class="checkbox-field">
               <input id="createAlwaysUnlocked" type="checkbox" />
@@ -170,6 +175,7 @@
           <span class="chip">الجولة: <strong id="gameRoundNumber">1</strong></span>
           <span class="chip">الهدف: <strong id="gameTargetScore">150</strong> ن</span>
           <span id="lapsBadge" class="chip">اللفات: 0 / 2</span>
+          <span class="chip">⚡ أكشن في الديك: <strong id="deckActionCount">0</strong></span>
           <span id="actionUnlockBadge" class="chip chip-muted">🔒 الأكشن: بانتظار الحسم</span>
         </div>
         <div class="turn-status-group">
@@ -224,6 +230,7 @@
                     <span>المرمي: <strong id="discardTotalCount">0</strong></span>
                     <button id="toggleTrackerBtn" class="btn-link" type="button">📊 تتبع</button>
                   </div>
+                  <div id="actionDiscardRow" class="action-discard-row hidden"></div>
                 </div>
               </div>
 
@@ -281,7 +288,7 @@
 
               <!-- 8th Card: Dedicated Action Card Design -->
               <div id="myActionCardBox" class="action-card-dock">
-                <div class="action-dock-caption">الورقة الثامنة • الأكشن</div>
+                <div class="action-dock-caption">⚡ كرت الأكشن</div>
                 <div id="myActionCardContent" class="action-card-visual-wrap"></div>
               </div>
             </div>
@@ -301,6 +308,12 @@
         </aside>
       </div>
     </main>
+  </div>
+
+  <!-- Big reveal of the card you just drew, held on screen for 3 seconds -->
+  <div id="drawReveal" class="draw-reveal hidden" aria-hidden="true">
+    <div id="drawRevealCard" class="draw-reveal-card"></div>
+    <div id="drawRevealLabel" class="draw-reveal-label"></div>
   </div>
 
   <!-- MODAL: Target Selection for Action Cards -->
@@ -324,8 +337,22 @@
         <h3 id="resultModalTitle">نتيجة الجولة</h3>
       </div>
       <div id="resultModalBanner" class="result-banner"></div>
+      <div id="resultWhyBox" class="why-box"></div>
       <div id="resultPlayersTable" class="result-players-table"></div>
       <div id="resultModalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: two action cards drawn - keep one, the other is discarded -->
+  <div id="actionChoiceBox" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card action-choice-card">
+      <div class="action-choice-title">⚡ سحبت كرت أكشن تاني وانت معاك واحد — اختار اللي تحتفظ بيه</div>
+      <div class="action-choice-options">
+        <button id="actionChoiceNew" class="action-choice-slot" type="button"></button>
+        <button id="actionChoiceHeld" class="action-choice-slot" type="button"></button>
+      </div>
+      <div class="action-choice-note">الكرت التاني بيروح على المرمى على طول.</div>
     </div>
   </div>
 
@@ -339,12 +366,12 @@
       </div>
       <div class="rules-content">
         <ul>
-          <li><strong>الهدف:</strong> الوصول إلى <strong>150 نقطة</strong> أو تجاوزها عبر الجولات. في كل جولة تحاول تجميع <strong>7 ورقات مرقمة مختلفة</strong> (بدون تكرار).</li>
+          <li><strong>الهدف:</strong> الوصول إلى نقاط الفوز اللي تختارها عند إنشاء الغرفة (<strong>100</strong> أو <strong>150</strong> أو <strong>200</strong>) أو تجاوزها عبر الجولات. في كل جولة تحاول تجميع <strong>7 ورقات مرقمة مختلفة</strong> (بدون تكرار).</li>
           <li><strong>الديك:</strong> 96 ورقة أرقام (1 إلى 12، بواقع 8 نسخ لكل رقم). ورقك سري لك وحدك، وكومة الورق المرمي مكشوفة للجميع.</li>
           <li><strong>في دورك:</strong> اضغط على <strong>كومة السحب في منتصف الطاولة</strong> لسحب ورقة، أو اختر <strong>فاكس</strong> لتمرير الدور دون سحب (مسموح لك بـ <strong>3 مرات فاكس فقط</strong> في الجولة الواحدة).</li>
           <li><strong>قاعدة التكرار وحماية التكرار:</strong> معك <strong>حماية واحدة في كل جولة</strong> عند سحب أول رقم مكرر (تحميك وتخرج الورقة المكررة فقط دون خسارة أوراقك). وإذا تكرر رقم مرة ثانية بدون حماية، تهتز أوراقك وتُرمى جميعها في كومة الرمي المكشوفة وتبدأ من الصفر!</li>
           <li><strong>إعلان Done واللفة الأخيرة:</strong> يمكنك إعلان Done عند جمع 7 ورقات مختلفة، <strong>أو قبل إكمال 7 ورقات بعد مرور لفتين كاملتين على الأقل</strong> (بشرط وجود ورقة واحدة بدون تكرار). عندها يحصل باقي اللاعبين على <strong>لفة أخيرة واحدة</strong> فقط قبل كشف الورق. وإذا نفد الديك تنتهي الجولة فوراً.</li>
-          <li><strong>كروت الأكشن (الورقة الثامنة):</strong> تُفصل فوق ورق الأرقام وتُستخدم في أواخر الجولة/الحسم (عند وصول أحد لـ 5 أوراق، أو بقاء 24 ورقة بالديك، أو في اللفة الأخيرة):
+          <li><strong>كروت الأكشن:</strong> مخلوطة في نفس الديك مع ورق الأرقام، فممكن تسحب كرت أكشن بدل رقم. سحبه بياخد دورك زي أي سحب، وبيتحفظ معاك لحد آخر الجولة، ومعاك <strong>كرت أكشن واحد بس</strong> — لو سحبت كرت تاني وانت معاك واحد، تختار واحد فيهم والتاني يرمى في المرمى. وتُستخدم في أواخر الجولة/الحسم (عند وصول أحد لـ 5 أوراق، أو بقاء 24 ورقة بالديك، أو في اللفة الأخيرة):
             <ul>
               <li><strong>الحرامي:</strong> يسرق ورقة من لاعب آخر ويضمها لورقك دون تطبيق قاعدة التكرار.</li>
               <li><strong>التبديل:</strong> يبدّل ورقك بالكامل مع لاعب آخر، <strong>ويخترق كرت الحماية</strong>.</li>
