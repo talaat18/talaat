@@ -811,6 +811,14 @@
     }
     const secs = Math.max(0, Math.ceil((state.turnDeadlineMs - Date.now()) / 1000));
     badge.textContent = `⏱️ ${secs} ث`;
+    const seatClock = document.querySelector(".seat-pill.active-turn .seat-clock");
+    if (seatClock) seatClock.textContent = `${secs} ث`;
+    const myClock = $("myTurnClock");
+    if (myClock) {
+      const myTurn = Boolean(state.room && state.room.is_viewer_turn);
+      myClock.classList.toggle("hidden", !myTurn);
+      if (myTurn) myClock.textContent = `${secs} ث`;
+    }
     if (secs <= 5) {
       badge.className = "turn-timer-pill timer-danger";
       if (state.room.is_viewer_turn && secs > 0 && secs !== state.lastTimerBeepSec) {
@@ -930,6 +938,62 @@
     // An invite link opens the join form straight away.
     const invite = new URLSearchParams(window.location.search).get("room");
     if (invite) showHomePanel("join");
+
+    // Phone settings sheet: gear in the dock opens it, ✕ or the backdrop closes it.
+    const gear = $("gameSettingsBtn");
+    const sheet = $("gameSettingsSheet");
+    if (gear && sheet) {
+      gear.addEventListener("click", () => sheet.classList.remove("hidden"));
+      const closeBtn = $("closeGameSettings");
+      if (closeBtn) closeBtn.addEventListener("click", () => sheet.classList.add("hidden"));
+      const backdrop = sheet.querySelector(".modal-backdrop");
+      if (backdrop) backdrop.addEventListener("click", () => sheet.classList.add("hidden"));
+    }
+  }
+
+  // On a phone the top bar (title, buttons, chips, turn banner) eats the board,
+  // so all of it moves into a settings sheet and the board gets the height back.
+  function syncMobileGameChrome() {
+    const sheetBody = $("gameSettingsBody");
+    const gear = $("gameSettingsBtn");
+    if (!sheetBody || !gear) return;
+    const chips = document.querySelector(".status-chips");
+    const turnGroup = document.querySelector(".turn-status-group");
+    const actions = document.querySelector(".topbar-actions");
+    const statusBar = document.querySelector(".game-status-bar");
+    const topbar = document.querySelector(".topbar");
+    if (!chips || !turnGroup || !actions || !statusBar || !topbar) return;
+
+    const mobile = window.matchMedia("(max-width: 430px)").matches;
+    const inGame = document.body.classList.contains("in-game");
+    const parked = chips.parentNode === sheetBody;
+
+    if (mobile && inGame) {
+      gear.classList.remove("hidden");
+      if (!parked) {
+        const statusLabel = document.createElement("div");
+        statusLabel.className = "settings-sheet-label";
+        statusLabel.textContent = "حالة الجولة";
+        const controlsLabel = document.createElement("div");
+        controlsLabel.className = "settings-sheet-label";
+        controlsLabel.textContent = "التحكم";
+        sheetBody.appendChild(statusLabel);
+        sheetBody.appendChild(chips);
+        sheetBody.appendChild(turnGroup);
+        sheetBody.appendChild(controlsLabel);
+        sheetBody.appendChild(actions);
+      }
+      return;
+    }
+
+    gear.classList.add("hidden");
+    if (parked) {
+      statusBar.appendChild(chips);
+      statusBar.appendChild(turnGroup);
+      topbar.appendChild(actions);
+      sheetBody.innerHTML = "";
+      $("gameSettingsSheet").classList.add("hidden");
+    }
   }
 
   function render() {
@@ -942,6 +1006,7 @@
 
     // The play surface takes over the whole viewport (arcade shell, no page scroll).
     document.body.classList.toggle("in-game", !!state.room && state.room.phase !== "lobby");
+    syncMobileGameChrome();
 
     if (!state.room) {
       homeEl.classList.remove("hidden");
@@ -1307,6 +1372,13 @@
 
       head.appendChild(nameWrap);
       head.appendChild(scorePill);
+
+      if (p.is_current_turn) {
+        const clock = document.createElement("span");
+        clock.className = "seat-clock";
+        clock.textContent = "⏱️";
+        head.appendChild(clock);
+      }
       seat.appendChild(head);
 
       if (p.is_done_caller) {

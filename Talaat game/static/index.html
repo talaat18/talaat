@@ -319,13 +319,15 @@
             <div class="my-dock-header">
               <div class="my-identity">
                 <div class="my-avatar" id="myAvatarBadge">أ</div>
+                <button id="gameSettingsBtn" class="dock-gear hidden" type="button" aria-label="إعدادات اللعبة">⚙️</button>
                 <div>
                   <div class="my-name-line">
                     <strong id="myPlayerName">أنت</strong>
                     <span id="myDoneTag" class="badge badge-gold hidden">🏁 أعلنت Done!</span>
+                    <span id="myTurnClock" class="seat-clock hidden"></span>
                   </div>
                   <div class="my-score-line">
-                    رصيدك الكلي: <strong id="myTotalScore">0</strong> / <span id="myTargetRef">150</span> نقطة
+                    <span class="score-label">رصيدك الكلي: </span><strong id="myTotalScore">0</strong> / <span id="myTargetRef">150</span> نقطة
                   </div>
                 </div>
               </div>
@@ -471,6 +473,18 @@
         <button id="actionPhaseSkipBtn" class="btn btn-soft" type="button">سيبه وخلّي النتيجة</button>
         <button id="actionPhaseUseBtn" class="btn btn-primary" type="button">استخدمه الآن</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: in-game settings sheet (phone: the whole top bar lives here) -->
+  <div id="gameSettingsSheet" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card game-settings-card">
+      <div class="modal-header">
+        <h3>⚙️ إعدادات اللعبة</h3>
+        <button id="closeGameSettings" class="btn btn-soft btn-sm" type="button">✕</button>
+      </div>
+      <div id="gameSettingsBody" class="game-settings-body"></div>
     </div>
   </div>
 

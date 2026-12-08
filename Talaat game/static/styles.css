@@ -5983,3 +5983,348 @@ body.in-game .brand-tagline {
 .action-choice-slot .choice-slot-keep {
   margin-top: auto;
 }
+
+/* ============================================================
+   Phone board: the top bar and the status strip move into the
+   settings sheet, the table takes the height, opponents become
+   one compact row each.
+   ============================================================ */
+.dock-gear {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 0.92rem;
+  line-height: 1;
+  cursor: pointer;
+  color: #f4e3b2;
+  background: rgba(201, 162, 39, 0.18);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.dock-gear:active {
+  transform: translateY(1px);
+}
+
+.game-settings-card {
+  max-width: 440px;
+}
+
+.game-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-sheet-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.game-settings-body .status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.game-settings-body .turn-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.game-settings-body .topbar-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.game-settings-body .topbar-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 430px) {
+  body.in-game .topbar {
+    display: none;
+  }
+
+  body.in-game .game-status-bar {
+    display: none;
+  }
+
+  body.in-game .arena-column {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 6px;
+  }
+
+  body.in-game .table-arena {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px;
+    border-radius: 20px;
+  }
+
+  body.in-game .opponents-ring {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  /* one small row per opponent */
+  body.in-game .seat-pill {
+    grid-area: auto !important;
+    width: 100%;
+    max-width: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 11px;
+    border-width: 2px;
+    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.35);
+    transform: none;
+  }
+
+  body.in-game .seat-pill.active-turn {
+    transform: none;
+    box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.85);
+  }
+
+  body.in-game .seat-head {
+    flex: 1 1 auto;
+    margin: 0;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  body.in-game .seat-name-wrap {
+    gap: 5px;
+  }
+
+  body.in-game .seat-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 0.66rem;
+  }
+
+  body.in-game .seat-name-txt {
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.in-game .seat-score-pill {
+    font-size: 0.62rem;
+    padding: 1px 6px;
+  }
+
+  body.in-game .seat-mini-progress {
+    display: none;
+  }
+
+  body.in-game .seat-cards-row {
+    margin: 0;
+    flex: 0 0 auto;
+    gap: 3px;
+    font-size: 0.66rem;
+  }
+
+  body.in-game .mini-back {
+    display: none;
+  }
+
+  body.in-game .seat-done-flag {
+    margin: 0;
+    font-size: 9px;
+    padding: 1px 5px;
+    gap: 2px;
+  }
+
+  body.in-game .seat-clock {
+    font-size: 0.62rem;
+    font-weight: 900;
+    color: #fde047;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(253, 224, 71, 0.16);
+  }
+
+  /* the table takes every pixel the top bar gave back */
+  body.in-game .center-mat {
+    flex: 1 1 auto;
+    min-height: 0;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  body.in-game .talaat-center-crest {
+    font-size: 1.45rem;
+  }
+
+  body.in-game .center-piles {
+    padding: 10px 16px;
+    gap: 18px;
+  }
+
+  body.in-game .deck-3d-btn {
+    transform: scale(1.08);
+  }
+
+  /* hand row keeps real card size and scrolls sideways instead of squeezing */
+  body.in-game .my-cards-container {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 6px;
+    padding: 8px;
+    scroll-snap-type: x proximity;
+  }
+
+  body.in-game .my-cards-container .num-card {
+    flex: 0 0 auto;
+    width: 54px;
+    height: 80px;
+    scroll-snap-align: start;
+  }
+
+  body.in-game .empty-hand {
+    font-size: 0.78rem;
+  }
+}
+
+/* Phone seat rows: force a single line even though an earlier rule stacked them. */
+@media (max-width: 430px) {
+  body.in-game .seat-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  body.in-game .seat-name-txt {
+    max-width: none;
+    text-align: start;
+  }
+
+  body.in-game .seat-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 0.62rem;
+    border-width: 1.5px;
+  }
+
+  body.in-game .seat-score-pill {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 430px) {
+  body.in-game .my-dock-header {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+  }
+
+  body.in-game .score-label {
+    display: none;
+  }
+
+  body.in-game .dock-gear {
+    width: 26px;
+    height: 26px;
+    font-size: 0.8rem;
+    border-radius: 9px;
+  }
+
+  body.in-game #myTurnClock {
+    font-size: 0.66rem;
+    font-weight: 900;
+    color: #fde047;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(253, 224, 71, 0.16);
+  }
+
+  /* the deck and discard fill the table the top bar gave back */
+  body.in-game .center-mat {
+    transform: scale(1.36);
+  }
+}
+
+@media (max-width: 430px) {
+  /* the mat is only a layout filler here: the piles card is the visible table.
+     without this it paints an opaque veil over the opponent rows and swallows
+     their taps, because it fills the arena at z-index 4. */
+  body.in-game .center-mat {
+    z-index: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  body.in-game .center-piles {
+    pointer-events: auto;
+  }
+}
+
+/* the dock seconds pill is a phone-only affordance; desktop keeps its old dock */
+#myTurnClock {
+  display: none;
+}
+
+@media (max-width: 430px) {
+  body.in-game #myTurnClock:not(.hidden) {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Inside the settings sheet the top block is the whole point: show every chip
+   again (older phone rules hid three of them to save HUD width) and keep the
+   original reading order at every width, including the <=375px HUD stacking. */
+.game-settings-card {
+  max-height: 88vh;
+  overflow-y: auto;
+}
+
+.game-settings-body .status-chips,
+.game-settings-body .turn-status-group {
+  order: 0;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.game-settings-body .status-chips .chip {
+  display: inline-flex !important;
+}
+
+.game-settings-body .status-chips {
+  justify-content: flex-start;
+}
+
+/* the <=375px HUD rule that stacks the chips under the banner also matches
+   inside the sheet, so outrank it there */
+body.in-game .game-settings-body .status-chips,
+body.in-game .game-settings-body .turn-status-group {
+  order: 0;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+body.in-game .game-settings-body .status-chips {
+  justify-content: flex-start;
+}
