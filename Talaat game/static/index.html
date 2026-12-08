@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Talaat | لعبة ورق جماعية (2–8 لاعبين)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Global Animation Layer for Flying Cards, Flips, Shields & Confetti -->
+  <div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
+
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">T</div>
+        <div>
+          <h1 class="brand-title">Talaat</h1>
+          <p class="brand-sub">لعبة ورق جماعية سرّية • 2 إلى 8 لاعبين • الهدف 150 نقطة</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="toggleSidebarBtn" class="btn btn-soft btn-sm hidden" type="button">📜 إخفاء السجل</button>
+        <button id="soundToggleBtn" class="btn btn-soft btn-sm" type="button" title="تفعيل/كتم الصوت">🔊 الصوت</button>
+        <button id="rulesBtn" class="btn btn-soft btn-sm" type="button">📖 قواعد اللعبة</button>
+        <button id="leaveSessionBtn" class="btn btn-danger-soft btn-sm hidden" type="button">خروج من الغرفة</button>
+      </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- SCREEN 1: HOME (CREATE / JOIN) -->
+    <main id="homeScreen" class="screen">
+      <section class="hero-banner">
+        <div class="hero-pill">✨ لعبة تفاعلية سريعة • مزامنة فورية</div>
+        <h2>اجمع 7 ورقات مختلفة.. واحذر التكرار!</h2>
+        <p>كل لاعب يرى ورقه بسرّية تامة على شاشته، مع طاولة لعب مشرقة، كروت أكشن حاسمة (الحرامي، التبديل، الحماية)، وإمكانية اللعب مع الأصدقاء أو الروبوتات.</p>
+      </section>
+
+      <div class="home-grid">
+        <!-- Create Room Card -->
+        <section class="panel home-card">
+          <div class="panel-header">
+            <h3>✨ إنشاء غرفة جديدة</h3>
+            <span class="badge badge-gold">المضيف</span>
+          </div>
+          <form id="createRoomForm" class="form-stack">
+            <label class="field">
+              <span>اسمك</span>
+              <input id="createNameInput" type="text" maxlength="24" placeholder="مثال: أحمد" required />
+            </label>
+            <div class="form-row">
+              <label class="field">
+                <span>الحد الأقصى للاعبين</span>
+                <select id="createMaxPlayers">
+                  <option value="2">2 لاعبين</option>
+                  <option value="3">3 لاعبين</option>
+                  <option value="4">4 لاعبين</option>
+                  <option value="5">5 لاعبين</option>
+                  <option value="6">6 لاعبين</option>
+                  <option value="7">7 لاعبين</option>
+                  <option value="8" selected>8 لاعبين</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>نقاط الفوز</span>
+                <input id="createTargetScore" type="number" min="30" max="500" step="10" value="150" required />
+              </label>
+            </div>
+            <label class="checkbox-field">
+              <input id="createAlwaysUnlocked" type="checkbox" />
+              <span>تفعيل كروت الأكشن طوال الجولة (بدلاً من أواخر الجولة/الحسم فقط)</span>
+            </label>
+            <button class="btn btn-primary btn-lg" type="submit">🚀 إنشاء الغرفة والحصول على الكود</button>
+          </form>
+        </section>
+
+        <!-- Join Room Card -->
+        <section class="panel home-card">
+          <div class="panel-header">
+            <h3>🚪 الانضمام لغرفة بكود</h3>
+            <span class="badge badge-sky">لاعب</span>
+          </div>
+          <form id="joinRoomForm" class="form-stack">
+            <label class="field">
+              <span>اسمك</span>
+              <input id="joinNameInput" type="text" maxlength="24" placeholder="مثال: سارة" required />
+            </label>
+            <label class="field">
+              <span>كود الدعوة</span>
+              <input id="joinCodeInput" type="text" maxlength="8" placeholder="مثال: A7K2P" class="code-input" required />
+            </label>
+            <button class="btn btn-sky btn-lg" type="submit">🎯 دخول الغرفة</button>
+          </form>
+          <div class="tip-box">
+            <strong>💡 للتجربة السريعة:</strong> افتح تبويباً آخر وانضم بنفس الكود لتجربة سرية الأوراق بين اللاعبين، أو أضف روبوتات (Bots) داخل الغرفة!
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- SCREEN 2: LOBBY -->
+    <main id="lobbyScreen" class="screen hidden">
+      <div class="lobby-layout">
+        <section class="panel lobby-main">
+          <div class="invite-banner">
+            <div>
+              <span class="invite-label">كود الدعوة للمشاركة</span>
+              <div id="lobbyRoomCode" class="invite-code">-----</div>
+            </div>
+            <div class="invite-buttons">
+              <button id="copyCodeBtn" class="btn btn-sky btn-sm" type="button">📋 نسخ الكود</button>
+              <button id="copyLinkBtn" class="btn btn-soft btn-sm" type="button">🔗 نسخ رابط الدعوة</button>
+            </div>
+          </div>
+
+          <div class="lobby-meta">
+            <div class="meta-pill">اللاعبون: <strong id="lobbyPlayerCount">0 / 8</strong></div>
+            <div class="meta-pill">نقاط الفوز: <strong id="lobbyTargetScore">150</strong></div>
+            <div class="meta-pill">كروت الأكشن: <strong id="lobbyActionMode">أواخر الجولة والحسم</strong></div>
+          </div>
+
+          <h3 class="section-title">اللاعبون في الغرفة</h3>
+          <div id="lobbyPlayersList" class="lobby-players-grid"></div>
+
+          <div id="hostLobbyControls" class="host-controls hidden">
+            <div class="host-settings-row">
+              <label class="field-inline">
+                <span>أقصى عدد:</span>
+                <select id="lobbyMaxPlayersSelect">
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                </select>
+              </label>
+              <button id="addBotBtn" class="btn btn-sky" type="button">🤖 إضافة روبوت (Bot)</button>
+            </div>
+            <button id="startGameBtn" class="btn btn-primary btn-lg" type="button">🎉 ابدأ اللعب الآن</button>
+          </div>
+
+          <div id="guestLobbyWait" class="wait-banner hidden">
+            ⏳ في انتظار قيام منشئ الغرفة ببدء اللعبة...
+          </div>
+        </section>
+
+        <aside class="panel log-panel">
+          <div class="panel-header">
+            <h3>📜 سجل الغرفة</h3>
+          </div>
+          <div id="lobbyLogList" class="log-list"></div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- SCREEN 3: GAME TABLE -->
+    <main id="gameScreen" class="screen hidden">
+      <!-- Top Game Status Bar -->
+      <section class="game-status-bar panel">
+        <div class="status-chips">
+          <span class="chip">الغرفة: <strong id="gameRoomCode">---</strong></span>
+          <span class="chip">الجولة: <strong id="gameRoundNumber">1</strong></span>
+          <span class="chip">الهدف: <strong id="gameTargetScore">150</strong> ن</span>
+          <span id="lapsBadge" class="chip">اللفات: 0 / 2</span>
+          <span id="actionUnlockBadge" class="chip chip-muted">🔒 الأكشن: بانتظار الحسم</span>
+        </div>
+        <div class="turn-status-group">
+          <div id="turnTimerBadge" class="turn-timer-pill">⏱️ 30 ث</div>
+          <div id="turnBanner" class="turn-banner">جاري التحميل...</div>
+        </div>
+      </section>
+
+      <!-- Final Lap Celebratory Countdown Banner -->
+      <div id="finalLapAlert" class="final-lap-alert hidden"></div>
+
+      <!-- Main Tabletop + Action Log Layout -->
+      <div id="gameWorkspace" class="table-workspace">
+        <!-- Tabletop Arena Column -->
+        <div class="arena-column">
+          <!-- Bright Emerald/Azure Felt Arena with Opponents Around Center -->
+          <section id="tableArena" class="table-arena">
+            <!-- Opponents Ring (positioned around center on desktop, grid on mobile) -->
+            <div id="opponentsRing" class="opponents-ring"></div>
+
+            <!-- DEAD CENTER: 3D Interactive Draw Deck + Open Discard Pile -->
+            <div class="center-mat">
+              <div class="talaat-center-crest" aria-hidden="true">Talaat</div>
+              <div class="center-piles">
+                <!-- Interactive 3D Draw Deck -->
+                <button
+                  id="deckClickTarget"
+                  class="deck-3d-btn"
+                  type="button"
+                  title="اضغط لسحب ورقة"
+                >
+                  <div class="deck-3d-stack">
+                    <span class="deck-layer layer-3"></span>
+                    <span class="deck-layer layer-2"></span>
+                    <span class="deck-layer layer-1">
+                      <span class="deck-brand-mark">Talaat</span>
+                      <span id="deckBigCount" class="deck-count-big">96</span>
+                      <span id="deckTapHint" class="deck-tap-hint">اسحب</span>
+                    </span>
+                  </div>
+                </button>
+
+                <!-- Center Open Discard Pile -->
+                <div id="discardCenterPile" class="discard-center-pile">
+                  <div class="discard-pile-visual" id="discardPileVisual">
+                    <div class="discard-empty-slot">
+                      <span>🗑️</span>
+                      <small>المكشوف</small>
+                    </div>
+                  </div>
+                  <div class="discard-pile-caption">
+                    <span>المرمي: <strong id="discardTotalCount">0</strong></span>
+                    <button id="toggleTrackerBtn" class="btn-link" type="button">📊 تتبع</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Compact 1-12 Discard Number Tracker -->
+              <div id="discardTrackerDrawer" class="discard-tracker-drawer">
+                <div id="discardTrackerGrid" class="discard-tracker-grid"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- BOTTOM PLAYER DOCK: Your Secret Hand + 8th Action Card + Controls -->
+          <section id="myHandPanel" class="panel my-hand-dock">
+            <div class="my-dock-header">
+              <div class="my-identity">
+                <div class="my-avatar" id="myAvatarBadge">أ</div>
+                <div>
+                  <div class="my-name-line">
+                    <strong id="myPlayerName">أنت</strong>
+                    <span id="myDoneTag" class="badge badge-gold hidden">🏁 أعلنت Done!</span>
+                  </div>
+                  <div class="my-score-line">
+                    رصيدك الكلي: <strong id="myTotalScore">0</strong> / <span id="myTargetRef">150</span> نقطة
+                  </div>
+                </div>
+              </div>
+
+              <div class="hand-badges">
+                <span class="badge badge-sky">الأوراق: <strong id="myCardCount">0</strong> / 7</span>
+                <span class="badge badge-gold">المجموع: <strong id="myHandSum">0</strong></span>
+                <span id="myDupShieldBadge" class="badge badge-emerald">🛡️ حماية التكرار: متاحة (1)</span>
+                <span id="myDuplicateBadge" class="badge badge-danger hidden">⚠️ يوجد تكرار!</span>
+              </div>
+
+              <!-- Quick Controls (Fax & Done, while Draw is clicking the Center Deck!) -->
+              <div id="turnControls" class="turn-controls">
+                <button id="faxBtn" class="btn btn-sky btn-lg" type="button">✋ فاكس (3 متبقية)</button>
+                <button id="doneBtn" class="btn btn-done btn-lg" type="button" disabled>🏁 Done!</button>
+              </div>
+            </div>
+
+            <!-- Post-Draw 7th Card Choice -->
+            <div id="postDrawChoiceBox" class="post-draw-choice hidden">
+              <div class="choice-text">🎉 رائع! جمعت 7+ ورقات مختلفة بدون تكرار! هل تعلن <strong>Done</strong> الآن أم تنهي الدور؟</div>
+              <div class="choice-buttons">
+                <button id="postDrawDoneBtn" class="btn btn-done btn-lg" type="button">🏁 إعلان Done الآن!</button>
+                <button id="postDrawContinueBtn" class="btn btn-sky btn-lg" type="button">➡️ إنهاء الدور دون Done</button>
+              </div>
+            </div>
+
+            <div class="my-cards-stage">
+              <!-- Secret Number Cards Fan/Row -->
+              <div id="myCardsContainer" class="my-cards-container">
+                <div class="empty-hand">اضغط على كومة السحب في منتصف الطاولة لسحب أول ورقة!</div>
+              </div>
+
+              <!-- 8th Card: Dedicated Action Card Design -->
+              <div id="myActionCardBox" class="action-card-dock">
+                <div class="action-dock-caption">الورقة الثامنة • الأكشن</div>
+                <div id="myActionCardContent" class="action-card-visual-wrap"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Action Log Sidebar -->
+        <aside id="gameLogPanel" class="panel log-panel game-log-panel">
+          <div class="panel-header">
+            <h3>📜 سجل الجولة</h3>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="badge badge-emerald">مباشر</span>
+              <button id="closeLogPanelBtn" class="btn btn-soft btn-sm" type="button" title="إخفاء السجل">✕</button>
+            </div>
+          </div>
+          <div id="gameLogList" class="log-list"></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: Target Selection for Action Cards -->
+  <div id="targetModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="targetModalTitle">اختر اللاعب المستهدف</h3>
+        <button id="closeTargetModal" class="btn btn-soft btn-sm" type="button">✕</button>
+      </div>
+      <p id="targetModalDesc" class="modal-desc"></p>
+      <div id="targetPlayersList" class="target-players-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Round Over / Game Over Summary -->
+  <div id="roundResultModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="resultModalTitle">نتيجة الجولة</h3>
+      </div>
+      <div id="resultModalBanner" class="result-banner"></div>
+      <div id="resultPlayersTable" class="result-players-table"></div>
+      <div id="resultModalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Rules -->
+  <div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>📖 قواعد لعبة Talaat</h3>
+        <button id="closeRulesModal" class="btn btn-soft btn-sm" type="button">✕</button>
+      </div>
+      <div class="rules-content">
+        <ul>
+          <li><strong>الهدف:</strong> الوصول إلى <strong>150 نقطة</strong> أو تجاوزها عبر الجولات. في كل جولة تحاول تجميع <strong>7 ورقات مرقمة مختلفة</strong> (بدون تكرار).</li>
+          <li><strong>الديك:</strong> 96 ورقة أرقام (1 إلى 12، بواقع 8 نسخ لكل رقم). ورقك سري لك وحدك، وكومة الورق المرمي مكشوفة للجميع.</li>
+          <li><strong>في دورك:</strong> اضغط على <strong>كومة السحب في منتصف الطاولة</strong> لسحب ورقة، أو اختر <strong>فاكس</strong> لتمرير الدور دون سحب (مسموح لك بـ <strong>3 مرات فاكس فقط</strong> في الجولة الواحدة).</li>
+          <li><strong>قاعدة التكرار وحماية التكرار:</strong> معك <strong>حماية واحدة في كل جولة</strong> عند سحب أول رقم مكرر (تحميك وتخرج الورقة المكررة فقط دون خسارة أوراقك). وإذا تكرر رقم مرة ثانية بدون حماية، تهتز أوراقك وتُرمى جميعها في كومة الرمي المكشوفة وتبدأ من الصفر!</li>
+          <li><strong>إعلان Done واللفة الأخيرة:</strong> يمكنك إعلان Done عند جمع 7 ورقات مختلفة، <strong>أو قبل إكمال 7 ورقات بعد مرور لفتين كاملتين على الأقل</strong> (بشرط وجود ورقة واحدة بدون تكرار). عندها يحصل باقي اللاعبين على <strong>لفة أخيرة واحدة</strong> فقط قبل كشف الورق. وإذا نفد الديك تنتهي الجولة فوراً.</li>
+          <li><strong>كروت الأكشن (الورقة الثامنة):</strong> تُفصل فوق ورق الأرقام وتُستخدم في أواخر الجولة/الحسم (عند وصول أحد لـ 5 أوراق، أو بقاء 24 ورقة بالديك، أو في اللفة الأخيرة):
+            <ul>
+              <li><strong>الحرامي:</strong> يسرق ورقة من لاعب آخر ويضمها لورقك دون تطبيق قاعدة التكرار.</li>
+              <li><strong>التبديل:</strong> يبدّل ورقك بالكامل مع لاعب آخر، <strong>ويخترق كرت الحماية</strong>.</li>
+              <li><strong>الحماية:</strong> تمنع الحرامي وتعكسه فيأخذ المحمي ورقة من المهاجم دون تطبيق قاعدة التكرار (ولا تمنع التبديل).</li>
+            </ul>
+          </li>
+          <li><strong>الحساب والعقوبات:</strong>
+            <ul>
+              <li>Done صحيح بمفرده: مجموع أوراقك + <strong>10 نقاط بونص مخاطرة</strong>.</li>
+              <li>Done خاطئ (لست الأعلى أو لديك تكرار): تأخذ 0، ويُخصم <strong>نصف مجموعك الكلي</strong> (بحد أدنى 0)، ويأخذ صاحب أعلى مجموع صحيح نقاط الجولة بدون بونص.</li>
+              <li>التعادل على أعلى مجموع صحيح: يأخذ كل متعادل <strong>نصف نقاط الجولة</strong>، وإذا كان صاحب Done ضمن المتعادلين يحصل على +10 بونص كاملة.</li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
