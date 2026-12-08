@@ -80,8 +80,15 @@ AVG_NUMBER_VALUE = sum(DECK_NUMBERS) / len(DECK_NUMBERS)
 FINAL_LAP_DRAW_VALUE = 3.0
 # How far ahead of the field the hard bot wants to be before it calls Done, in
 # standard deviations of the opponents' possible hands. Tuned by simulation.
-HARD_DONE_Z = 0.3
-HARD_EARLY_DONE_Z = 1.8
+# Pressing Done now wins the round outright when nobody else presses, so the hard
+# bot calls it once its hand is level with what the others can still reach. A
+# full hand cannot draw any more, so it only needs to be on the projection.
+HARD_FULL_DONE_Z = 0.0
+HARD_SHORT_DONE_Z = -0.3
+HARD_DONE_MIN_SUM = 20
+# Final lap: how far above the best presser's hand a hard bot wants to be before it
+# joins the Done showdown (in units of that hand's spread).
+HARD_COUNTER_DONE_Z = 0.6
 # Extra margin the hard bot wants before calling Done on a table where someone
 # is still holding an action card (a final-lap swap can steal the whole hand).
 ACTION_CARD_DONE_PENALTY = 0.9
@@ -177,6 +184,7 @@ class Room:
     turn_started_at: float = 0.0
     turn_deadline: float = 0.0
     done_caller_id: Optional[str] = None
+    done_pressers: List[str] = field(default_factory=list)
     final_lap_queue: List[str] = field(default_factory=list)
     # After everyone has drawn their last card, anyone still holding a thief or a
     # swap gets one final chance to use it before the round is scored. Same
@@ -464,6 +472,7 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     room.action_drawn_total = 0
     room.pending_action_choice = None
     room.done_caller_id = None
+    room.done_pressers = []
     room.final_lap_queue = []
     room.action_phase_active = False
     room.action_phase_queue = []
@@ -593,11 +602,12 @@ def play_final_action(
     player_id: str,
     target_id: str,
     rng: Optional[random.Random] = None,
+    card_index: Optional[int] = None,
 ) -> Dict[str, Any]:
     actor = action_phase_actor(room)
     if actor is None or actor.id != player_id:
         raise GameError("ليس دورك الآن.")
-    result = play_action_card(room, player_id, target_id, rng=rng)
+    result = play_action_card(room, player_id, target_id, rng=rng, card_index=card_index)
     room.action_phase_decisions.append(
         {"player_id": player_id, "action": result.get("action") or "used"}
     )
@@ -617,6 +627,18 @@ def _require_action_actor(room: Room, player_id: str) -> Player:
 
 def _advance_turn(room: Room) -> None:
     room.awaiting_post_draw_done_choice = False
+
+    # Nobody can draw any more and nobody called Done: the round has to resolve,
+    # otherwise full hands would pass the turn around forever.
+    if room.done_caller_id is None and room.players and all(
+        len(p.hand) >= TARGET_HAND_SIZE for p in room.players
+    ):
+        room.add_log(
+            "score",
+            f"كل الأيادي كملت {TARGET_HAND_SIZE} أوراق ومحدش داس Done — الجولة بتتحسب بأعلى مجموع صحيح.",
+        )
+        _finish_round(room, reason="all_hands_full")
+        return
 
     if room.done_caller_id is not None:
         # Pop current player if they are at the front of the final lap queue.
@@ -664,6 +686,16 @@ def handle_turn_timeout(room: Room) -> bool:
         _advance_turn(room)
         return True
 
+    if len(player.hand) >= TARGET_HAND_SIZE:
+        # A full hand cannot draw, so the timeout just ends the turn.
+        player.turns_taken += 1
+        room.add_log(
+            "fax",
+            f"⏱️ انتهى وقت {player.name} — ورقته كملت {TARGET_HAND_SIZE} فمفيش سحب، وتم تمرير الدور.",
+        )
+        _advance_turn(room)
+        return True
+
     if player.fax_remaining() > 0 or (room.done_caller_id is not None and not room.deck):
         if player.fax_remaining() > 0 and not (room.done_caller_id is not None and not room.deck):
             player.fax_used += 1
@@ -695,6 +727,11 @@ def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
         raise GameError("اختر إعلان Done أو إنهاء الدور أولاً.")
     if not room.deck:
         raise GameError("انتهى ورق الديك.")
+    if len(player.hand) >= TARGET_HAND_SIZE:
+        # A full 7-card hand stops drawing for the rest of the round.
+        raise GameError(
+            f"ورقك كمل {TARGET_HAND_SIZE} أوراق — مفيش سحب تاني في الجولة دي. دوس Done أو أنهِ الدور."
+        )
 
     card = room.deck.pop()
 
@@ -906,6 +943,16 @@ def pass_fax(room: Room, player_id: str) -> None:
         _advance_turn(room)
         return
 
+    if len(player.hand) >= TARGET_HAND_SIZE:
+        # A full hand cannot draw, so ending the turn is free: Done or wait.
+        player.turns_taken += 1
+        room.add_log(
+            "fax",
+            f"أنهى {player.name} دوره — ورقته كملت {TARGET_HAND_SIZE} فمفيش سحب تاني، ودوس Done أو استنى.",
+        )
+        _advance_turn(room)
+        return
+
     if player.fax_used >= MAX_FAX_PER_ROUND:
         raise GameError(
             f"لقد استنفدت جميع محاولات الفاكس المسموح بها ({MAX_FAX_PER_ROUND} مرات في الجولة)."
@@ -923,17 +970,41 @@ def pass_fax(room: Room, player_id: str) -> None:
 
 
 def declare_done(room: Room, player_id: str) -> None:
+    player = room.get_player(player_id)
+    if player is None:
+        raise GameError("اللاعب غير موجود في الغرفة.")
+    if room.phase != "playing":
+        raise GameError("لا يمكن إعلان Done الآن.")
+
+    # Second and later presses: anyone still in the round may join the showdown
+    # during the final lap, before the action-card phase starts.
+    if room.done_caller_id is not None:
+        if room.action_phase_active:
+            raise GameError("خلص وقت إعلان Done — كروت الأكشن بدأت.")
+        if player.id in room.done_pressers:
+            raise GameError("إنت داس Done بالفعل في الجولة دي.")
+        if player.id == room.done_caller_id:
+            raise GameError("إنت اللي بدأت اللفة الأخيرة بالفعل.")
+        room.done_pressers.append(player.id)
+        room.add_log(
+            "done",
+            f"⚔️ {player.name} داس «Done» كمان! دلوقتي المقارنة بين {len(room.done_pressers)} لاعبين.",
+        )
+        room.set_event("done", actor_id=player.id)
+        room.version += 1
+        return
+
     player = _require_players_turn(room, player_id)
     if room.pending_action_choice:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
-    if room.done_caller_id is not None:
-        raise GameError("تم إعلان Done بالفعل في هذه الجولة.")
     if not player.can_declare_done(room.laps_completed()):
         raise GameError(
             f"لا يمكنك إعلان Done إلا عند جمع {TARGET_HAND_SIZE} ورقات مختلفة، أو بعد مرور {DONE_MIN_LAPS} لفة على الأقل بوجود ورقة واحدة بدون تكرار."
         )
 
     room.done_caller_id = player.id
+    if player.id not in room.done_pressers:
+        room.done_pressers.append(player.id)
     room.awaiting_post_draw_done_choice = False
 
     # Build final lap queue: all other players in clockwise turn order after caller.
@@ -968,6 +1039,7 @@ def play_action_card(
     player_id: str,
     target_id: str,
     rng: Optional[random.Random] = None,
+    card_index: Optional[int] = None,
 ) -> Dict[str, Any]:
     player = _require_action_actor(room, player_id)
     if room.pending_action_choice:
@@ -993,6 +1065,13 @@ def play_action_card(
     if card_type == ACTION_THIEF:
         if not target.hand:
             raise GameError("اللاعب المستهدف لا يملك أي ورق أرقام لسرقته.")
+        if card_index is not None:
+            # The thief picks one of the face-down cards; the value stays hidden
+            # until the card is actually taken.
+            if isinstance(card_index, bool) or not isinstance(card_index, int):
+                raise GameError("اختر ورقة محددة من ورق الخصم.")
+            if card_index < 0 or card_index >= len(target.hand):
+                raise GameError("الورقة اللي اخترتها مش موجودة في ورق الخصم.")
 
         player.action_card = None
         player.action_used_this_round = True
@@ -1042,7 +1121,7 @@ def play_action_card(
                     "reflected_card_for_target": None,
                 }
 
-        stolen_idx = rand.randrange(len(target.hand))
+        stolen_idx = card_index if card_index is not None else rand.randrange(len(target.hand))
         stolen_card = target.hand.pop(stolen_idx)
         # Rule 6: No duplicate rule applied when stealing!
         player.hand.append(stolen_card)
@@ -1166,29 +1245,38 @@ def _verdict_for(
     reason: str,
 ) -> str:
     score = result["hand_sum"]
+    pressed = result.get("pressed_done", False)
+    presser_count = result.get("presser_count", 0)
+
     if result["is_round_winner"]:
-        if result["is_done_caller"]:
-            return (
-                f"كسبت الجولة: أعلنت Done ومجموعك {score} كان الأعلى الصحيح، "
-                f"وخدت {result['delta']} نقطة."
-            )
+        if pressed and presser_count <= 1:
+            bonus = result.get("bonus", 0)
+            extra = f" + {bonus} بونص مخاطرة" if bonus else ""
+            return f"كسبت الجولة: إنت الوحيد اللي داس Done، فخدت مجموع ورقك {score}{extra}."
+        if pressed:
+            return f"كسبت المواجهة: أعلى ورق بين اللي داسوا Done كان بتاعك ({score})، وخدت {result['delta']} نقطة."
         return f"كسبت الجولة بمجموع {score} وخدت {result['delta']} نقطة."
 
-    if result["is_done_caller"] and result["penalty"] > 0:
+    if pressed and result.get("penalty", 0) > 0:
         return (
-            f"إعلان Done كان غلط: مجموعك {score} مكانش الأعلى الصحيح، "
+            f"دست Done وورقك {score} مكانش أعلى من {top_names} ({max_valid_sum})، "
             f"فاتخصم {result['penalty']} من رصيدك."
         )
+    if pressed:
+        if result["has_duplicate"]:
+            return f"دست Done وورقك فيه تكرار ({score})، فالورق مكانش صالح واتحسبت خسران."
+        return f"دست Done وورقك ({score}) مكانش الأعلى، ورصيدك كان صفر فمكانش فيه حاجة تخصمها."
+
     if result["has_duplicate"]:
-        return f"ورقك كان فيه تكرار فاتستبعد من الحساب (مجموعه كان {score})."
+        return f"ورقك كان فيه تكرار (مجموعه {score})، ومدستش Done فمفيش نقاط."
     if score == 0:
-        return "خلصت الجولة من غير ورق، فمكانش ليك مجموع تدخل بيه."
-    if max_valid_sum > score:
-        gap = max_valid_sum - score
-        return f"مجموعك {score} وأعلى مجموع صحيح كان {max_valid_sum} عند {top_names} — فرق {gap}."
-    if reason == "deck_empty":
-        return f"انتهى الديك ومجموعك {score} مكانش الأعلى."
-    return f"مجموعك {score} مكانش كفاية للفوز بالجولة."
+        return "خلصت الجولة من غير ورق، ومدستش Done."
+    if len(result.get("hand") or []) >= TARGET_HAND_SIZE:
+        return (
+            f"ورقك كمل {TARGET_HAND_SIZE} أوراق (مجموعه {score}) ومدستش Done، فخدت صفر في الجولة. "
+            "الورق لوحده مش بيكسب — لازم حد يدوس Done."
+        )
+    return f"مدستش Done، فمفيش نقاط في الجولة دي (ورقك كان {score})."
 
 
 def _finish_round(room: Room, reason: str) -> None:
@@ -1215,6 +1303,8 @@ def _finish_round(room: Room, reason: str) -> None:
                 "previous_total": p.total_score,
                 "new_total": p.total_score,
                 "is_done_caller": (p.id == room.done_caller_id),
+                "pressed_done": (p.id in room.done_pressers),
+                "presser_count": len(room.done_pressers),
                 "is_round_winner": False,
             }
         )
@@ -1224,88 +1314,77 @@ def _finish_round(room: Room, reason: str) -> None:
     top_players = [p for p in valid_players if p.hand_sum() == max_valid_sum]
     top_ids = {p.id for p in top_players}
 
-    done_outcome = "none"  # none | correct_solo | correct_tie | wrong
+    done_outcome = "none"  # none | solo | showdown | invalid | deck_empty
+    pressers = [p for p in room.players if p.id in room.done_pressers]
+    presser_count = len(pressers)
 
-    if room.done_caller_id is not None:
-        caller = room.get_player(room.done_caller_id)
-        caller_res = result_by_id[room.done_caller_id]
-        caller_valid = caller is not None and not caller.has_duplicate() and len(caller.hand) > 0
+    if pressers:
+        # Only the players who pressed Done are compared. Everyone else scores 0.
+        eligible = [p for p in pressers if not p.has_duplicate() and len(p.hand) > 0]
+        best_sum = max((p.hand_sum() for p in eligible), default=0)
+        winners = [p for p in eligible if p.hand_sum() == best_sum]
+        max_valid_sum = best_sum
+        top_players = winners
 
-        if caller_valid and caller.id in top_ids:
-            if len(top_players) == 1:
-                # Sole highest valid sum -> round sum + 10 bonus.
-                done_outcome = "correct_solo"
-                gained = max_valid_sum + DONE_RISK_BONUS
-                caller.total_score += gained
-                caller_res["delta"] = gained
-                caller_res["bonus"] = DONE_RISK_BONUS
-                caller_res["new_total"] = caller.total_score
-                caller_res["is_round_winner"] = True
+        if len(winners) == 1:
+            winner = winners[0]
+            w_res = result_by_id[winner.id]
+            gained = best_sum
+            if presser_count == 1:
+                gained += DONE_RISK_BONUS
+                w_res["bonus"] = DONE_RISK_BONUS
+                done_outcome = "solo"
                 room.add_log(
                     "score",
-                    f"نجح إعلان Done من {caller.name}! حصل على {max_valid_sum} + {DONE_RISK_BONUS} بونص = {gained} نقطة.",
+                    f"كسب {winner.name} الجولة لأنه الوحيد اللي داس Done: {best_sum} + {DONE_RISK_BONUS} بونص = {gained} نقطة.",
                 )
             else:
-                # Tied for highest valid sum with Done caller among tied players:
-                # Each tied player gets half round points; Done caller gets full +10 bonus too.
-                done_outcome = "correct_tie"
-                half_points = max_valid_sum // 2
-                names = []
-                for tp in top_players:
-                    tp_res = result_by_id[tp.id]
-                    if tp.id == caller.id:
-                        gained = half_points + DONE_RISK_BONUS
-                        tp_res["bonus"] = DONE_RISK_BONUS
-                    else:
-                        gained = half_points
-                    tp.total_score += gained
-                    tp_res["delta"] = gained
-                    tp_res["new_total"] = tp.total_score
-                    tp_res["is_round_winner"] = True
-                    names.append(tp.name)
+                done_outcome = "showdown"
                 room.add_log(
                     "score",
-                    f"تعادل على أعلى مجموع صحيح ({max_valid_sum}) بين: {' و '.join(names)}. حصل كل متعادل على نصف النقاط ({half_points}) وحصل {caller.name} على +{DONE_RISK_BONUS} بونص مخاطرة كاملة.",
+                    f"مواجهة Done بين {presser_count} لاعبين: أعلى ورق كان عند {winner.name} بـ {best_sum}، وخد {gained} نقطة.",
                 )
+            winner.total_score += gained
+            w_res["delta"] = gained
+            w_res["new_total"] = winner.total_score
+            w_res["is_round_winner"] = True
+        elif len(winners) > 1:
+            done_outcome = "showdown"
+            half_points = best_sum // 2
+            names = []
+            for tied in winners:
+                t_res = result_by_id[tied.id]
+                gained = half_points
+                if presser_count == 1:
+                    gained += DONE_RISK_BONUS
+                    t_res["bonus"] = DONE_RISK_BONUS
+                tied.total_score += gained
+                t_res["delta"] = gained
+                t_res["new_total"] = tied.total_score
+                t_res["is_round_winner"] = True
+                names.append(tied.name)
+            room.add_log(
+                "score",
+                f"تعادل في مواجهة Done على {best_sum} بين {' و '.join(names)}، وخد كل واحد {half_points} نقطة.",
+            )
         else:
-            # Wrong Done! Caller loses half their total score (min 0) and gets 0 round points.
-            done_outcome = "wrong"
-            if caller is not None:
-                penalty = caller.total_score // 2
-                caller.total_score = max(0, caller.total_score - penalty)
-                caller_res["penalty"] = penalty
-                caller_res["delta"] = -penalty
-                caller_res["new_total"] = caller.total_score
+            done_outcome = "invalid"
+            room.add_log("score", "كل اللي داسوا Done كان ورقهم غير صالح (تكرار أو من غير ورق).")
 
-            if len(top_players) == 1:
-                winner = top_players[0]
-                w_res = result_by_id[winner.id]
-                winner.total_score += max_valid_sum
-                w_res["delta"] = max_valid_sum
-                w_res["new_total"] = winner.total_score
-                w_res["is_round_winner"] = True
+        # Every presser who did not win pays half of their own hand's points.
+        for p in pressers:
+            res = result_by_id[p.id]
+            if res["is_round_winner"]:
+                continue
+            loss = min(p.total_score, p.hand_sum() // 2)
+            p.total_score = max(0, p.total_score - loss)
+            res["penalty"] = loss
+            res["delta"] = -loss
+            res["new_total"] = p.total_score
+            if loss > 0:
                 room.add_log(
                     "score",
-                    f"إعلان Done من {caller.name if caller else ''} كان خاطئاً! خُصم منه {caller_res['penalty']} نقطة، وفاز {winner.name} بنقاط الجولة ({max_valid_sum}) بدون بونص.",
-                )
-            elif len(top_players) > 1:
-                half_points = max_valid_sum // 2
-                names = []
-                for tp in top_players:
-                    tp_res = result_by_id[tp.id]
-                    tp.total_score += half_points
-                    tp_res["delta"] = half_points
-                    tp_res["new_total"] = tp.total_score
-                    tp_res["is_round_winner"] = True
-                    names.append(tp.name)
-                room.add_log(
-                    "score",
-                    f"إعلان Done من {caller.name if caller else ''} كان خاطئاً! خُصم منه {caller_res['penalty']} نقطة، واقتسم المتعادلون ({' و '.join(names)}) نصف نقاط الجولة ({half_points} لكل منهم) بدون بونص.",
-                )
-            else:
-                room.add_log(
-                    "score",
-                    f"إعلان Done من {caller.name if caller else ''} كان خاطئاً! خُصم منه {caller_res['penalty']} نقطة، ولم يحقق أحد مجموعاً صحيحاً.",
+                    f"{p.name} داس Done وورقه مكانش الأعلى، فخسر {loss} نقطة من رصيده.",
                 )
     else:
         # Deck ran out without Done being declared.
@@ -1361,6 +1440,7 @@ def _finish_round(room: Room, reason: str) -> None:
         "round_number": room.round_number,
         "reason": reason,
         "done_caller_id": room.done_caller_id,
+        "done_pressers": list(room.done_pressers),
         "done_outcome": done_outcome,
         "max_valid_sum": max_valid_sum,
         "results": player_results,
@@ -1395,6 +1475,7 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
             "action_used_this_round": p.action_used_this_round,
             "is_current_turn": (room.phase == "playing" and current is not None and current.id == p.id),
             "is_done_caller": (room.done_caller_id == p.id),
+            "pressed_done": (p.id in room.done_pressers),
             "in_final_lap_queue": (p.id in room.final_lap_queue),
             "seat_index": idx,
             "busted_count": p.busted_count,
@@ -1453,6 +1534,15 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
         "is_viewer_turn": is_viewer_turn,
         "awaiting_post_draw_done_choice": room.awaiting_post_draw_done_choice,
         "done_caller_id": room.done_caller_id,
+        "done_pressers": list(room.done_pressers),
+        "is_viewer_done_presser": bool(viewer is not None and viewer.id in room.done_pressers),
+        "can_press_done": bool(
+            viewer is not None
+            and room.phase == "playing"
+            and room.done_caller_id is not None
+            and not room.action_phase_active
+            and viewer.id not in room.done_pressers
+        ),
         "final_lap_remaining": len(room.final_lap_queue),
         "action_phase_active": room.action_phase_active,
         "action_phase_player_id": (
@@ -1609,6 +1699,46 @@ def _opponent_reach(room: Room, bot: Player) -> float:
     return best
 
 
+def _bot_should_counter_done(room: Room, bot: Player, level: str) -> bool:
+    """Final lap: press Done too when this hand should beat the other pressers.
+
+    Only the players who pressed Done are compared, so the bar is the best hand
+    among them rather than the whole table. Pressing costs half the hand when it
+    loses, so each level wants its own margin.
+    """
+    if room.done_caller_id is None or room.action_phase_active:
+        return False
+    if bot.id in room.done_pressers:
+        return False
+    if not bot.hand or bot.has_duplicate():
+        return False
+
+    pressers = [p for p in room.players if p.id in room.done_pressers and p.id != bot.id]
+    if not pressers:
+        return False
+
+    my_sum = bot.hand_sum()
+    best_projected = 0.0
+    spread = 1.0
+    for p in pressers:
+        mean, sd = _opponent_hand_stats(room, bot, len(p.hand))
+        # Each presser still gets its final-lap turn, and the action phase can
+        # hand a whole hand over, so aim above a plain projection.
+        projected = mean + FINAL_LAP_DRAW_VALUE
+        if projected >= best_projected:
+            best_projected = projected
+            spread = sd
+
+    if level == BOT_EASY:
+        return my_sum >= 45 and my_sum > best_projected + 8
+    if level == BOT_MEDIUM:
+        return my_sum > best_projected + 4
+    z = (my_sum - best_projected) / max(1.0, spread)
+    if len(bot.hand) >= TARGET_HAND_SIZE:
+        return z >= HARD_COUNTER_DONE_Z
+    return z >= HARD_COUNTER_DONE_Z + 0.4
+
+
 def _bot_should_declare_done(room: Room, bot: Player, level: str) -> bool:
     if room.done_caller_id is not None:
         return False
@@ -1629,13 +1759,13 @@ def _bot_should_declare_done(room: Room, bot: Player, level: str) -> bool:
             return True
         return False
 
-    # Hard: only lock the round in when the hand should still be on top after
-    # everyone else has taken their final-lap turn.
+    # Hard: the caller takes the round whenever nobody contests, and a lost
+    # contest costs half the hand, so it presses once its hand is level with the
+    # strongest opponent's projection rather than waiting for a safe margin.
     z = _done_confidence(room, bot)
     if cards >= TARGET_HAND_SIZE:
-        return z >= HARD_DONE_Z
-    # Short hand: legal only once the laps are in, and it needs a bigger margin.
-    return z >= HARD_EARLY_DONE_Z and my_sum >= 20
+        return z >= HARD_FULL_DONE_Z
+    return z >= HARD_SHORT_DONE_Z and my_sum >= HARD_DONE_MIN_SUM
 
 
 def _action_card_value(room: Room, bot: Player, action_type: Optional[str]) -> int:
@@ -1736,6 +1866,9 @@ def _bot_try_action(room: Room, bot: Player, level: str, rand: Any) -> bool:
 def _bot_should_draw(room: Room, bot: Player, level: str, rand: Any) -> bool:
     if not room.deck:
         return False
+    if len(bot.hand) >= TARGET_HAND_SIZE:
+        # A full hand is done drawing: press Done or pass.
+        return False
 
     p_bust = _bust_probability(room, bot)
 
@@ -1778,7 +1911,7 @@ def _bot_should_draw(room: Room, bot: Player, level: str, rand: Any) -> bool:
 
 
 def _bot_pass(room: Room, bot: Player) -> None:
-    if bot.fax_remaining() > 0 or not room.deck:
+    if bot.fax_remaining() > 0 or not room.deck or len(bot.hand) >= TARGET_HAND_SIZE:
         pass_fax(room, bot.id)
     else:
         draw_card(room, bot.id)
@@ -1876,9 +2009,17 @@ def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
     if room.awaiting_post_draw_done_choice:
         if _bot_should_declare_done(room, bot, level):
             declare_done(room, bot.id)
+        elif _bot_should_counter_done(room, bot, level):
+            declare_done(room, bot.id)
+            pass_fax(room, bot.id)
         else:
             pass_fax(room, bot.id)
         return True
+
+    # 1b. Final lap: join the showdown when this hand should beat the pressers.
+    # Pressing Done does not end the turn, so the bot still draws or passes below.
+    if _bot_should_counter_done(room, bot, level):
+        declare_done(room, bot.id)
 
     # 2. Already holding a Done-able hand at the start of its turn.
     if _bot_should_declare_done(room, bot, level):

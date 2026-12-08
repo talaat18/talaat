@@ -423,10 +423,11 @@ def create_app(
     def api_play_action(code: str):
         data = request.get_json(silent=True) or {}
         target_id = str(data.get("target_id", ""))
+        card_index = data.get("card_index")
         with store.lock:
             room = store.get_room(code)
             player = _authenticate(room)
-            outcome = play_action_card(room, player.id, target_id)
+            outcome = play_action_card(room, player.id, target_id, card_index=card_index)
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify(
@@ -441,6 +442,7 @@ def create_app(
         """The end-of-round action phase: use the held card or skip it."""
         data = request.get_json(silent=True) or {}
         target_id = str(data.get("target_id", ""))
+        card_index = data.get("card_index")
         skip = bool(data.get("skip"))
         with store.lock:
             room = store.get_room(code)
@@ -448,7 +450,7 @@ def create_app(
             if skip:
                 outcome = skip_final_action(room, player.id)
             else:
-                outcome = play_final_action(room, player.id, target_id)
+                outcome = play_final_action(room, player.id, target_id, card_index=card_index)
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify(
