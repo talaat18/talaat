@@ -26,7 +26,9 @@
     lastHandLength: 0,
     flipNewestCard: false,
     trackerVisible: true,
-    sidebarVisible: true,
+    // On a phone the round log takes a full screen below the table, so it starts
+    // collapsed there; the top-bar toggle opens it. Desktop keeps it visible.
+    sidebarVisible: !(window.matchMedia && window.matchMedia("(max-width: 699px)").matches),
     turnDeadlineMs: 0,
     lastTimerBeepSec: -1,
     audioCtx: null,

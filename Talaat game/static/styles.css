@@ -1620,49 +1620,488 @@ body {
   }
 }
 
+/* ============================================================
+   PHONES (portrait): compact single-column table.
+   Everything sits in normal flow so nothing overlaps or is
+   clipped; the deck + discard shrink to fit the screen width.
+   ============================================================ */
 @media (max-width: 699px) {
-  .table-arena {
-    min-height: auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto;
-    grid-template-areas: none;
-    gap: 10px;
-    padding: 14px;
+  #app {
+    padding: 8px 10px calc(20px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* --- Top bar: one compact strip --- */
+  .topbar {
+    padding: 8px 10px;
+    gap: 8px;
+    border-radius: 16px;
+    margin-bottom: 8px;
+  }
+
+  .brand {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    font-size: 1.1rem;
+  }
+
+  .brand-title {
+    font-size: 1rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar .btn-sm {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    border-radius: 10px;
+  }
+
+  /* --- Game status bar --- */
+  .game-status-bar {
+    padding: 8px 10px;
+    gap: 8px;
+    margin-bottom: 8px;
+    border-radius: 16px;
+  }
+
+  .status-chips {
+    gap: 4px;
+  }
+
+  .chip {
+    font-size: 0.68rem;
+    padding: 3px 8px;
+  }
+
+  .turn-status-group {
+    gap: 6px;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .turn-timer-pill {
+    font-size: 0.78rem;
+    padding: 4px 8px;
+    min-width: 58px;
+  }
+
+  .turn-banner {
+    flex: 1;
+    text-align: center;
+    font-size: 0.78rem;
+    padding: 5px 10px;
+  }
+
+  .final-lap-alert {
+    font-size: 0.78rem;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+  }
+
+  /* --- Table arena: seats in an auto-fit grid, mat underneath --- */
+  .table-workspace,
+  .arena-column {
+    gap: 8px;
+  }
+
+  .table-arena {
+    min-height: 0;
+    padding: 10px;
+    gap: 8px;
+    border-width: 4px;
+    border-radius: 22px;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    grid-template-rows: auto;
+    grid-template-areas: none;
+    align-items: stretch;
+    justify-items: stretch;
+    overflow: visible;
+    box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.22), 0 6px 0 #3b1d7a, 0 12px 22px rgba(46, 16, 101, 0.24);
+  }
+
+  /* the big rotated diamond is wider than a phone screen */
+  .table-arena::before {
+    display: none;
+  }
+
+  /* --- Seat chips --- */
   .seat-pill {
     grid-area: auto !important;
     max-width: none;
     transform: none;
+    padding: 6px 7px;
+    border-radius: 13px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 #1e1b4b, 0 6px 12px rgba(30, 27, 75, 0.24);
   }
 
   .seat-pill.active-turn {
-    transform: scale(1.02);
+    transform: none;
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.65), 0 3px 0 #1e1b4b, 0 6px 14px rgba(30, 27, 75, 0.3);
   }
 
+  .seat-head {
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+
+  .seat-name-wrap {
+    gap: 4px;
+  }
+
+  .seat-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 0.6rem;
+    border-width: 1.5px;
+  }
+
+  .seat-name-txt {
+    font-size: 0.68rem;
+  }
+
+  .seat-score-pill {
+    font-size: 0.6rem;
+    padding: 1px 5px;
+  }
+
+  .seat-mini-progress {
+    height: 4px;
+    margin-bottom: 4px;
+  }
+
+  .seat-cards-row {
+    font-size: 0.6rem;
+    gap: 3px;
+  }
+
+  .mini-backs {
+    gap: 2px;
+  }
+
+  .mini-back {
+    width: 8px;
+    height: 11px;
+    border-radius: 2px;
+    border-width: 1px;
+    box-shadow: none;
+  }
+
+  .mini-back::after {
+    inset: 2px 1.5px;
+  }
+
+  .seat-cards-row .badge {
+    font-size: 0.55rem;
+    padding: 0 5px;
+  }
+
+  /* --- Center mat: crest, deck, discard, tracker --- */
   .center-mat {
     grid-area: auto !important;
-    grid-column: 1 / -1;
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
     order: 99;
     width: 100%;
+    gap: 6px;
+  }
+
+  .talaat-center-crest {
+    font-size: 1.4rem;
+  }
+
+  .center-piles {
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    max-width: 100%;
+  }
+
+  .deck-3d-stack {
+    width: 76px;
+    height: 102px;
+  }
+
+  .deck-brand-mark {
+    font-size: 0.78rem;
+    margin-bottom: 1px;
+  }
+
+  .deck-count-big {
+    font-size: 1.4rem;
+  }
+
+  .deck-tap-hint {
+    margin-top: 3px;
+    padding: 1px 7px;
+    font-size: 0.62rem;
+  }
+
+  .discard-pile-visual {
+    width: 80px;
+    height: 102px;
+  }
+
+  .discard-empty-slot {
+    width: 72px;
+    height: 96px;
+    border-radius: 12px;
+    font-size: 0.7rem;
+    gap: 2px;
+  }
+
+  .discard-fanned-card {
+    width: 58px;
+    height: 82px;
+    border-radius: 10px;
+    font-size: 1.3rem;
+  }
+
+  .discard-pile-caption {
+    font-size: 0.68rem;
+    gap: 5px;
+  }
+
+  .discard-tracker-drawer {
+    width: 100%;
+    padding: 5px 7px;
+    border-radius: 11px;
   }
 
   .discard-tracker-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .tracker-cell {
+    padding: 2px;
+    border-radius: 6px;
+  }
+
+  .tracker-num {
+    font-size: 0.7rem;
+  }
+
+  .tracker-count {
+    font-size: 0.52rem;
+  }
+
+  /* --- Your hand dock --- */
+  .my-hand-dock {
+    padding: 10px;
+    border-radius: 16px;
+  }
+
+  .my-dock-header {
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .my-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    font-size: 0.95rem;
+  }
+
+  .my-name-line {
+    gap: 6px;
+  }
+
+  .my-name-line strong {
+    font-size: 0.9rem;
+  }
+
+  .my-score-line {
+    font-size: 0.72rem;
+  }
+
+  .hand-badges {
+    gap: 4px;
+  }
+
+  .hand-badges .badge {
+    font-size: 0.64rem;
+    padding: 2px 7px;
+    gap: 3px;
+  }
+
+  .turn-controls {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .turn-controls .btn {
+    flex: 1 1 0;
+    padding: 9px 8px;
+    font-size: 0.82rem;
+    border-radius: 12px;
+  }
+
+  .post-draw-choice {
+    padding: 10px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+
+  .choice-text {
+    font-size: 0.8rem;
+  }
+
+  .choice-buttons {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .choice-buttons .btn {
+    flex: 1 1 0;
+    padding: 9px 6px;
+    font-size: 0.78rem;
+  }
+
+  .my-cards-stage {
+    gap: 8px;
+  }
+
+  .my-cards-container {
+    flex: 1 1 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+
+  .empty-hand {
+    font-size: 0.78rem;
+  }
+
+  .num-card {
+    width: 66px;
+    height: 94px;
+    border-radius: 12px;
+    padding: 6px 7px;
+    border-width: 2px;
+    box-shadow: 0 5px 0 rgba(30, 27, 75, 0.2), 0 8px 14px rgba(30, 27, 75, 0.16);
+  }
+
+  .num-card:hover {
+    transform: none;
+  }
+
+  .num-card .card-corner,
+  .num-card .card-footer {
+    font-size: 0.64rem;
+  }
+
+  .num-card .card-center {
+    font-size: 1.5rem;
+  }
+
+  .action-card-dock {
+    width: 100%;
+    padding: 8px;
+    gap: 5px;
+    border-radius: 14px;
+  }
+
+  .action-dock-caption {
+    font-size: 0.68rem;
+  }
+
+  .action-hero-card {
+    padding: 9px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+
+  .action-hero-top {
+    font-size: 0.85rem;
+    gap: 7px;
+  }
+
+  .action-hero-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    font-size: 0.9rem;
+  }
+
+  .action-hero-desc {
+    font-size: 0.66rem;
+    line-height: 1.35;
+  }
+
+  /* --- Log panel / toasts / modals --- */
+  .log-panel {
+    max-height: none;
+  }
+
+  .log-list {
+    max-height: 260px;
+  }
+
+  .log-item {
+    font-size: 0.76rem;
+    padding: 7px 9px;
+  }
+
+  .toast-container {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    bottom: auto;
+    max-width: none;
+  }
+
+  .toast {
+    font-size: 0.8rem;
+    padding: 9px 12px;
+  }
+
+  .modal {
+    padding: 10px;
+  }
+
+  .modal-card {
+    padding: 14px;
+    border-radius: 18px;
+    max-height: 92vh;
+  }
+
+  .modal-header h3 {
+    font-size: 0.98rem;
+  }
+
+  .target-btn {
+    padding: 10px 12px;
+    font-size: 0.84rem;
+  }
+
+  .result-row {
+    padding: 10px;
+    font-size: 0.8rem;
+  }
+
+  .rules-content li {
+    font-size: 0.82rem;
   }
 }
 
 @media (max-width: 600px) {
   .form-row {
     grid-template-columns: 1fr;
-  }
-
-  .num-card {
-    width: 70px;
-    height: 100px;
-  }
-
-  .num-card .card-center {
-    font-size: 1.9rem;
   }
 }
