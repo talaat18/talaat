@@ -64,6 +64,38 @@ BOT_NAMES = [
     "روبوت فارس",
 ]
 
+# Bot difficulty. The level is a room setting: every bot in the room plays at it.
+BOT_EASY = "easy"
+BOT_MEDIUM = "medium"
+BOT_HARD = "hard"
+BOT_LEVELS = (BOT_EASY, BOT_MEDIUM, BOT_HARD)
+DEFAULT_BOT_LEVEL = BOT_MEDIUM
+BOT_LEVEL_LABELS: Dict[str, str] = {
+    BOT_EASY: "سهل",
+    BOT_MEDIUM: "متوسط",
+    BOT_HARD: "صعب",
+}
+AVG_NUMBER_VALUE = sum(DECK_NUMBERS) / len(DECK_NUMBERS)
+# How much a final-lap turn is worth to an opponent who is behind and has to draw.
+FINAL_LAP_DRAW_VALUE = 3.0
+# How far ahead of the field the hard bot wants to be before it calls Done, in
+# standard deviations of the opponents' possible hands. Tuned by simulation.
+HARD_DONE_Z = 0.3
+HARD_EARLY_DONE_Z = 1.8
+# Extra margin the hard bot wants before calling Done on a table where someone
+# is still holding an action card (a final-lap swap can steal the whole hand).
+ACTION_CARD_DONE_PENALTY = 0.9
+HARD_SHIELD_DRAW_P = 0.78
+HARD_FINAL_DRAW_P = 0.9
+HARD_BEHIND_MULT = 3.0
+HARD_BREAK_EVEN_CAP = 0.8
+
+
+def normalize_bot_level(level: Optional[str]) -> str:
+    """Map anything the client sends onto one of the three supported levels."""
+    value = (level or "").strip().lower()
+    return value if value in BOT_LEVELS else DEFAULT_BOT_LEVEL
+
 
 class GameError(ValueError):
     """Raised when a player attempts an invalid game or lobby operation."""
@@ -76,6 +108,8 @@ class Player:
     token: str
     is_bot: bool = False
     is_host: bool = False
+    # Per-bot level. Empty means "use the room's bot_difficulty".
+    bot_level: str = ""
     total_score: int = 0
     hand: List[int] = field(default_factory=list)
     action_card: Optional[str] = None
@@ -119,6 +153,7 @@ class Room:
     max_players: int = MAX_PLAYERS
     target_score: int = TARGET_WIN_SCORE
     action_cards_always_unlocked: bool = False
+    bot_difficulty: str = DEFAULT_BOT_LEVEL
     phase: str = "lobby"  # lobby | playing | round_over | game_over
     round_number: int = 0
     players: List[Player] = field(default_factory=list)
@@ -127,6 +162,10 @@ class Room:
     # Action cards that were spent or swapped out, kept apart from the number pile so
     # the public 1..12 discard tracker stays purely numeric.
     action_discard: List[str] = field(default_factory=list)
+    # Public bookkeeping the bots reason from: how many action cards this round's deck
+    # started with, and how many have come out of it so far.
+    round_action_total: int = 0
+    action_drawn_total: int = 0
     # Set when a player draws a second action card and must pick which one to keep.
     # Shape: {"player_id": str, "drawn": action_type, "held": action_type}
     pending_action_choice: Optional[Dict[str, str]] = None
@@ -241,6 +280,7 @@ def create_room(
     target_score: int = TARGET_WIN_SCORE,
     action_cards_always_unlocked: bool = False,
     existing_codes: Optional[set[str]] = None,
+    bot_difficulty: str = DEFAULT_BOT_LEVEL,
 ) -> Tuple[Room, Player]:
     clean_name = host_name.strip()
     if not clean_name:
@@ -263,6 +303,7 @@ def create_room(
         max_players=max_players,
         target_score=target_score,
         action_cards_always_unlocked=action_cards_always_unlocked,
+        bot_difficulty=normalize_bot_level(bot_difficulty),
         players=[host],
     )
     room.add_log("info", f"أنشأ {host.name} الغرفة بكود {code}.")
@@ -295,7 +336,7 @@ def join_room(room: Room, player_name: str) -> Player:
     return player
 
 
-def add_bot(room: Room, requester_id: str) -> Player:
+def add_bot(room: Room, requester_id: str, level: Optional[str] = None) -> Player:
     if requester_id != room.host_id:
         raise GameError("فقط منشئ الغرفة يمكنه إضافة روبوتات.")
     if room.phase != "lobby":
@@ -313,10 +354,14 @@ def add_bot(room: Room, requester_id: str) -> Player:
         name=bot_name,
         token=secrets.token_hex(16),
         is_bot=True,
+        bot_level=normalize_bot_level(level or room.bot_difficulty),
     )
     room.players.append(bot)
     room.version += 1
-    room.add_log("info", f"تمت إضافة {bot.name} للتجربة.")
+    room.add_log(
+        "info",
+        f"تمت إضافة {bot.name} للتجربة (مستوى {BOT_LEVEL_LABELS.get(bot.bot_level, bot.bot_level)}).",
+    )
     return bot
 
 
@@ -343,6 +388,7 @@ def update_room_settings(
     max_players: Optional[int] = None,
     target_score: Optional[int] = None,
     action_cards_always_unlocked: Optional[bool] = None,
+    bot_difficulty: Optional[str] = None,
 ) -> None:
     if requester_id != room.host_id:
         raise GameError("فقط منشئ الغرفة يمكنه تعديل الإعدادات.")
@@ -363,6 +409,13 @@ def update_room_settings(
 
     if action_cards_always_unlocked is not None:
         room.action_cards_always_unlocked = action_cards_always_unlocked
+
+    if bot_difficulty is not None:
+        level = normalize_bot_level(bot_difficulty)
+        room.bot_difficulty = level
+        for bot in room.players:
+            if bot.is_bot and not bot.bot_level:
+                pass  # they follow the room level automatically
 
     room.version += 1
 
@@ -401,6 +454,8 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     room.discard_pile = []
     room.action_discard = []
     room.round_actions = []
+    room.round_action_total = count_action_cards(room.deck)
+    room.action_drawn_total = 0
     room.pending_action_choice = None
     room.done_caller_id = None
     room.final_lap_queue = []
@@ -643,6 +698,7 @@ def _draw_action_card(room: Room, player: Player, action_type: str) -> Dict[str,
     The card type stays private until it is played or discarded.
     """
     player.turns_taken += 1
+    room.action_drawn_total += 1
 
     if player.action_card is None:
         player.action_card = action_type
@@ -1274,6 +1330,7 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
         "viewer_id": viewer_id,
         "max_players": room.max_players,
         "target_score": room.target_score,
+        "bot_difficulty": room.bot_difficulty,
         "action_cards_always_unlocked": room.action_cards_always_unlocked,
         "phase": room.phase,
         "round_number": room.round_number,
@@ -1316,37 +1373,299 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
     }
 
 
-def _estimate_bust_probability(room: Room, player: Player) -> float:
-    """Estimate probability of drawing a duplicate based on public discard + own hand."""
-    if not room.deck or not player.hand:
+def _bot_level(room: Room, bot: Player) -> str:
+    return normalize_bot_level(bot.bot_level or room.bot_difficulty)
+
+
+def _unseen_numbers(room: Room, player: Player) -> Dict[int, int]:
+    """Copies of each number this player cannot see (deck plus every other hand).
+
+    The public discard pile and the player's own hand are known, so what is left
+    over is exactly the pool the next draw comes from.
+    """
+    remaining = {n: COPIES_PER_NUMBER for n in DECK_NUMBERS}
+    for card in room.discard_pile:
+        if card in remaining:
+            remaining[card] = max(0, remaining[card] - 1)
+    for card in player.hand:
+        if card in remaining:
+            remaining[card] = max(0, remaining[card] - 1)
+    return remaining
+
+
+def _unseen_action_cards(room: Room) -> int:
+    return max(0, room.round_action_total - room.action_drawn_total)
+
+
+def _avg_unseen_value(room: Room, player: Player) -> float:
+    remaining = _unseen_numbers(room, player)
+    total = sum(remaining.values())
+    if total <= 0:
+        return AVG_NUMBER_VALUE
+    return sum(n * c for n, c in remaining.items()) / total
+
+
+def _bust_probability(room: Room, player: Player) -> float:
+    """Chance the next card off the deck repeats a number already in this hand."""
+    remaining = _unseen_numbers(room, player)
+    unseen_numbers = sum(remaining.values())
+    pool = unseen_numbers + _unseen_action_cards(room)
+    if pool <= 0:
+        return 1.0
+    danger = sum(remaining.get(n, 0) for n in set(player.hand))
+    return min(1.0, danger / pool)
+
+
+def _expected_draw_gain(room: Room, player: Player) -> float:
+    """Average value of a *new* number this player can still draw."""
+    remaining = _unseen_numbers(room, player)
+    owned = set(player.hand)
+    total = 0
+    weighted = 0
+    for number, count in remaining.items():
+        if number in owned:
+            continue
+        total += count
+        weighted += number * count
+    if total <= 0:
         return 0.0
-    if player.has_duplicate():
-        # Already has a duplicate from steal/reflection; any existing number busts.
-        pass
-    seen_counts = {n: 0 for n in DECK_NUMBERS}
-    for c in room.discard_pile:
-        seen_counts[c] = seen_counts.get(c, 0) + 1
-    for c in player.hand:
-        seen_counts[c] = seen_counts.get(c, 0) + 1
-
-    # Estimate unknown cards remaining outside player's hand + discard.
-    total_unknown = max(1, 96 - len(room.discard_pile) - len(player.hand))
-    danger_cards = 0
-    for num in set(player.hand):
-        remaining_copies = max(0, COPIES_PER_NUMBER - seen_counts.get(num, 0))
-        danger_cards += remaining_copies
-    return min(1.0, danger_cards / total_unknown)
+    return weighted / total
 
 
-def _bot_action_rank(action_type: Optional[str], hand_size: int) -> int:
-    """Rough preference order a bot uses when it has to choose between two action cards."""
+def _unseen_stats(room: Room, player: Player) -> Tuple[float, float, int]:
+    """Mean, variance and size of the pool of numbers this player has not seen."""
+    remaining = _unseen_numbers(room, player)
+    total = sum(remaining.values())
+    if total <= 0:
+        return AVG_NUMBER_VALUE, 12.0, 0
+    mean = sum(n * c for n, c in remaining.items()) / total
+    var = sum(c * (n - mean) ** 2 for n, c in remaining.items()) / total
+    return mean, var, total
+
+
+def _opponent_hand_stats(room: Room, bot: Player, cards: int) -> Tuple[float, float]:
+    """Mean and spread of an opponent's hand sum, given only how many cards they hold.
+
+    Their cards are k distinct numbers drawn from the pool neither of us has seen,
+    so the sum is about k times the pool mean with the usual finite-population
+    shrinkage on the spread.
+    """
+    mean, var, total = _unseen_stats(room, bot)
+    if cards <= 0:
+        return 0.0, 1.0
+    m = cards * mean
+    shrink = (total - cards) / max(1, total - 1)
+    v = cards * var * max(0.0, shrink)
+    return m, max(1.0, v) ** 0.5
+
+
+def _done_confidence(room: Room, bot: Player) -> float:
+    """How many standard deviations this hand sits above the strongest opponent's.
+
+    Negative means the bot is probably behind, so calling Done would be a bad call
+    and would cost it half its score.
+    """
+    my_sum = bot.hand_sum()
+    if room.done_caller_id is not None:
+        return -99.0
+    worst = 99.0
+    for player in room.players:
+        if player.id == bot.id or not player.hand:
+            continue
+        mean, sd = _opponent_hand_stats(room, bot, len(player.hand))
+        # Everyone else still gets one turn in the final lap and will spend it drawing.
+        projected = mean + FINAL_LAP_DRAW_VALUE
+        margin = (my_sum - projected) / sd
+        # A player still holding an action card can swap hands in the final lap and
+        # take the winning hand away, so the bar for calling Done goes up.
+        if player.action_card:
+            margin -= ACTION_CARD_DONE_PENALTY
+        worst = min(worst, margin)
+    return worst
+
+
+def _opponent_reach(room: Room, bot: Player) -> float:
+    """Rough expected value of the strongest other hand at scoring time."""
+    best = 0.0
+    for player in room.players:
+        if player.id == bot.id or not player.hand:
+            continue
+        mean, _sd = _opponent_hand_stats(room, bot, len(player.hand))
+        bonus = FINAL_LAP_DRAW_VALUE if room.done_caller_id is None else 0.0
+        best = max(best, mean + bonus)
+    return best
+
+
+def _bot_should_declare_done(room: Room, bot: Player, level: str) -> bool:
+    if room.done_caller_id is not None:
+        return False
+    if not bot.can_declare_done(room.laps_completed()):
+        return False
+
+    my_sum = bot.hand_sum()
+    cards = len(bot.hand)
+
+    if level == BOT_EASY:
+        # Only ever calls on a hand it thinks is huge, and never early.
+        return cards >= TARGET_HAND_SIZE and my_sum >= 50
+
+    if level == BOT_MEDIUM:
+        if cards >= TARGET_HAND_SIZE and my_sum >= 36:
+            return True
+        if room.laps_completed() >= DONE_MIN_LAPS and my_sum >= 38:
+            return True
+        return False
+
+    # Hard: only lock the round in when the hand should still be on top after
+    # everyone else has taken their final-lap turn.
+    z = _done_confidence(room, bot)
+    if cards >= TARGET_HAND_SIZE:
+        return z >= HARD_DONE_Z
+    # Short hand: legal only once the laps are in, and it needs a bigger margin.
+    return z >= HARD_EARLY_DONE_Z and my_sum >= 20
+
+
+def _action_card_value(room: Room, bot: Player, action_type: Optional[str]) -> int:
+    """How much this bot wants to keep a given action card right now."""
     if action_type == ACTION_SHIELD:
-        return 3 if hand_size >= 4 else 1
+        return 6 if len(bot.hand) >= 4 else 2
     if action_type == ACTION_THIEF:
-        return 2
+        return 5 if len(bot.hand) <= 5 else 3
     if action_type == ACTION_SWAP:
-        return 2 if hand_size <= 3 else 1
+        return 5 if (bot.has_duplicate() or bot.hand_sum() < 22) else 2
     return 0
+
+
+def _best_action_target(room: Room, bot: Player) -> Optional[Player]:
+    others = [p for p in room.players if p.id != bot.id and p.hand]
+    if not others:
+        return None
+    return max(
+        others,
+        key=lambda p: (1 if p.id == room.done_caller_id else 0, len(p.hand), p.hand_sum()),
+    )
+
+
+def _bot_try_action(room: Room, bot: Player, level: str, rand: Any) -> bool:
+    """Play a thief or swap card when the level's reasoning says it pays off."""
+    card = bot.action_card
+    if card not in (ACTION_THIEF, ACTION_SWAP):
+        return False
+    if not are_action_cards_unlocked(room):
+        return False
+    if level == BOT_EASY:
+        return False  # easy never works its action cards out
+
+    target = _best_action_target(room, bot)
+    if target is None:
+        return False
+
+    my_sum = bot.hand_sum()
+    my_cards = len(bot.hand)
+    avg = _avg_unseen_value(room, bot)
+    late = room.done_caller_id is not None or len(room.deck) <= LATE_ROUND_DECK_THRESHOLD
+
+    if card == ACTION_SWAP:
+        their_estimate = len(target.hand) * avg
+        if level == BOT_MEDIUM:
+            worth_it = (
+                bot.has_duplicate()
+                or len(target.hand) >= my_cards + 2
+                or (room.done_caller_id is not None and len(target.hand) > my_cards)
+                or (my_cards <= 3 and len(target.hand) >= 5)
+            )
+        elif room.done_caller_id is not None:
+            # Final lap: whoever called Done is holding the hand to beat. Taking it is
+            # worth more than any single draw, so this is the moment to spend the swap.
+            worth_it = (
+                target.id == room.done_caller_id
+                and len(target.hand) >= 2
+                and my_sum < their_estimate
+            )
+        else:
+            # Hold the swap back for the final lap unless the hand is broken or dead.
+            broken = bot.has_duplicate()
+            dying = len(room.deck) <= 10 and my_sum < their_estimate - 4
+            worth_it = (broken or dying) and len(target.hand) >= max(2, my_cards - 1)
+        if worth_it:
+            play_action_card(room, bot.id, target.id, rng=rand)
+            return True
+        return False
+
+    # Thief: adds a random card to the hand with no duplicate rule, so a repeat
+    # would leave the hand invalid at scoring time. Only take the risk with room
+    # to spare and when one more card is actually worth having.
+    if bot.has_duplicate():
+        return False
+    p_repeat = _bust_probability(room, bot)
+    if level == BOT_MEDIUM:
+        worth_it = room.done_caller_id is not None or len(target.hand) >= 5 or my_cards <= 5
+    elif room.done_caller_id is not None:
+        # Final lap: every card taken from the caller is worth double, it gains me a
+        # card and costs them one.
+        worth_it = target.id == room.done_caller_id and my_cards >= 2 and p_repeat <= 0.6
+    else:
+        worth_it = (
+            (late or my_cards <= 4)
+            and my_cards >= 3
+            and my_cards < TARGET_HAND_SIZE
+            and p_repeat <= 0.45
+        )
+    if worth_it:
+        play_action_card(room, bot.id, target.id, rng=rand)
+        return True
+    return False
+
+
+def _bot_should_draw(room: Room, bot: Player, level: str, rand: Any) -> bool:
+    if not room.deck:
+        return False
+
+    p_bust = _bust_probability(room, bot)
+
+    if level == BOT_EASY:
+        # No risk maths at all: it just keeps drawing, with the odd pointless pass.
+        if bot.fax_remaining() > 0 and rand.random() < 0.15:
+            return False
+        return True
+
+    if level == BOT_MEDIUM:
+        max_other = max((len(p.hand) for p in room.players if p.id != bot.id), default=0)
+        if room.done_caller_id is not None:
+            return (len(bot.hand) < max_other and p_bust < 0.62) or p_bust < 0.35
+        if len(bot.hand) < 4 and p_bust < 0.55:
+            return True
+        return p_bust < 0.42
+
+    # Hard: weigh the card it stands to gain against the hand it could lose.
+    gain = _expected_draw_gain(room, bot)
+    hand_sum = bot.hand_sum()
+    in_final_lap = room.done_caller_id is not None and room.done_caller_id != bot.id
+
+    if in_final_lap:
+        # Passing hands the round away, and a bust costs the same as passing.
+        return p_bust < (HARD_FINAL_DRAW_P if bot.duplicate_shield else HARD_FINAL_DRAW_P - 0.08)
+
+    if bot.duplicate_shield:
+        # The shield eats the first repeat: the hand survives, only the turn is lost.
+        return p_bust < HARD_SHIELD_DRAW_P
+
+    if hand_sum <= 0:
+        return p_bust < 0.55
+    if gain <= 0:
+        return p_bust < 0.1
+
+    break_even = gain / (gain + hand_sum)
+    if hand_sum < _opponent_reach(room, bot) - 6:
+        break_even *= HARD_BEHIND_MULT  # it needs the cards, not a safe pass
+    return p_bust < min(HARD_BREAK_EVEN_CAP, max(0.12, break_even))
+
+
+def _bot_pass(room: Room, bot: Player) -> None:
+    if bot.fax_remaining() > 0 or not room.deck:
+        pass_fax(room, bot.id)
+    else:
+        draw_card(room, bot.id)
 
 
 def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
@@ -1358,98 +1677,45 @@ def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
         return False
 
     rand = rng or random
+    level = _bot_level(room, bot)
 
     # 0. A pending action-card choice must be settled before anything else.
     if room.pending_action_choice:
         pending = room.pending_action_choice
-        keep = "new" if _bot_action_rank(pending["drawn"], len(bot.hand)) > _bot_action_rank(
-            pending["held"], len(bot.hand)
-        ) else "held"
+        if level == BOT_EASY:
+            keep = "held"
+        else:
+            keep = (
+                "new"
+                if _action_card_value(room, bot, pending["drawn"])
+                > _action_card_value(room, bot, pending["held"])
+                else "held"
+            )
         resolve_action_choice(room, bot.id, keep)
         return True
 
-    # 1. If bot just drew its 7th+ distinct card and must choose Done or Pass:
+    # 1. Just drew the card that makes it Done-ready: call it or end the turn.
     if room.awaiting_post_draw_done_choice:
-        max_other_cards = max((len(p.hand) for p in room.players if p.id != bot.id), default=0)
-        if bot.hand_sum() >= 34 or max_other_cards >= 5 or len(bot.hand) >= 8:
+        if _bot_should_declare_done(room, bot, level):
             declare_done(room, bot.id)
         else:
             pass_fax(room, bot.id)
         return True
 
-    # 2. If bot already starts its turn eligible to declare Done:
-    laps = room.laps_completed()
-    if room.done_caller_id is None and bot.can_declare_done(laps):
-        max_other_cards = max((len(p.hand) for p in room.players if p.id != bot.id), default=0)
-        if len(bot.hand) >= TARGET_HAND_SIZE and (bot.hand_sum() >= 36 or max_other_cards >= 5 or len(bot.hand) >= 8):
+    # 2. Already holding a Done-able hand at the start of its turn.
+    if _bot_should_declare_done(room, bot, level):
+        declare_done(room, bot.id)
+        return True
+
+    # 3. Action cards: play one if it pays, then keep the turn going.
+    if _bot_try_action(room, bot, level, rand):
+        if _bot_should_declare_done(room, bot, level):
             declare_done(room, bot.id)
             return True
-        if laps >= DONE_MIN_LAPS and bot.hand_sum() >= 38 and len(bot.hand) >= max_other_cards:
-            declare_done(room, bot.id)
-            return True
 
-    # 3. Consider playing an Action Card if unlocked.
-    if are_action_cards_unlocked(room) and bot.action_card in (ACTION_THIEF, ACTION_SWAP):
-        others = [p for p in room.players if p.id != bot.id]
-        if bot.action_card == ACTION_SWAP and others:
-            # Swap if bot has a weak/duplicated hand and someone has more cards (or called Done).
-            richest = max(others, key=lambda p: (len(p.hand), 1 if p.id == room.done_caller_id else 0))
-            should_swap = (
-                bot.has_duplicate()
-                or (len(richest.hand) >= len(bot.hand) + 2)
-                or (room.done_caller_id is not None and len(richest.hand) > len(bot.hand))
-                or (len(bot.hand) <= 3 and len(richest.hand) >= 5)
-            )
-            if should_swap:
-                play_action_card(room, bot.id, richest.id, rng=rand)
-                # After swap, if bot now has >= 7 distinct cards and Done not called, declare Done!
-                if room.done_caller_id is None and len(bot.hand) >= TARGET_HAND_SIZE and not bot.has_duplicate() and bot.hand_sum() >= 32:
-                    declare_done(room, bot.id)
-                    return True
-                # Otherwise pass safely if fax available, or stay on turn to draw.
-                if (len(bot.hand) >= 5 or room.done_caller_id is not None) and bot.fax_remaining() > 0:
-                    pass_fax(room, bot.id)
-                    return True
-
-        elif bot.action_card == ACTION_THIEF:
-            targets_with_cards = [p for p in others if len(p.hand) > 0]
-            if targets_with_cards:
-                target = max(
-                    targets_with_cards,
-                    key=lambda p: (1 if p.id == room.done_caller_id else 0, len(p.hand)),
-                )
-                if room.done_caller_id is not None or len(target.hand) >= 5 or len(bot.hand) <= 5:
-                    play_action_card(room, bot.id, target.id, rng=rand)
-                    if room.done_caller_id is None and len(bot.hand) >= TARGET_HAND_SIZE and not bot.has_duplicate() and bot.hand_sum() >= 32:
-                        declare_done(room, bot.id)
-                        return True
-                    if room.done_caller_id is not None and len(bot.hand) >= 6 and bot.fax_remaining() > 0:
-                        pass_fax(room, bot.id)
-                        return True
-
-    # 4. Decide between Draw and Fax (respecting 3x Fax limit per round).
-    if not room.deck:
-        pass_fax(room, bot.id)
-        return True
-
-    if bot.fax_remaining() <= 0 or len(bot.hand) == 0 or bot.duplicate_shield:
+    # 4. Draw or pass.
+    if _bot_should_draw(room, bot, level, rand):
         draw_card(room, bot.id)
         return True
-
-    bust_prob = _estimate_bust_probability(room, bot)
-    # In Final Lap, be slightly bolder if behind in card count.
-    max_other_cards = max((len(p.hand) for p in room.players if p.id != bot.id), default=0)
-    if room.done_caller_id is not None:
-        if (len(bot.hand) < max_other_cards and bust_prob < 0.62) or bust_prob < 0.35:
-            draw_card(room, bot.id)
-        else:
-            pass_fax(room, bot.id)
-        return True
-
-    if len(bot.hand) < 4 and bust_prob < 0.55:
-        draw_card(room, bot.id)
-    elif bust_prob < 0.42:
-        draw_card(room, bot.id)
-    else:
-        pass_fax(room, bot.id)
+    _bot_pass(room, bot)
     return True

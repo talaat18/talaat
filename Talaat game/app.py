@@ -17,6 +17,7 @@ from game_engine import (
     Room,
     TARGET_WIN_SCORE,
     add_bot,
+    DEFAULT_BOT_LEVEL,
     create_room,
     declare_done,
     draw_card,
@@ -26,6 +27,7 @@ from game_engine import (
     pass_fax,
     play_action_card,
     remove_player,
+    resolve_action_choice,
     serialize_room_for_player,
     start_game,
     start_next_round,
@@ -75,6 +77,7 @@ class RoomStore:
         max_players: int = MAX_PLAYERS,
         target_score: int = TARGET_WIN_SCORE,
         action_cards_always_unlocked: bool = False,
+        bot_difficulty: str = DEFAULT_BOT_LEVEL,
     ) -> tuple[Room, str, str]:
         with self.lock:
             room, host = create_room(
@@ -83,6 +86,7 @@ class RoomStore:
                 target_score=target_score,
                 action_cards_always_unlocked=action_cards_always_unlocked,
                 existing_codes=set(self.rooms.keys()),
+                bot_difficulty=bot_difficulty,
             )
             self.rooms[room.code] = room
             self.subscribers[room.code] = {}
@@ -225,12 +229,14 @@ def create_app(
         max_players = int(data.get("max_players", MAX_PLAYERS))
         target_score = int(data.get("target_score", TARGET_WIN_SCORE))
         always_unlocked = bool(data.get("action_cards_always_unlocked", False))
+        bot_difficulty = str(data.get("bot_difficulty", DEFAULT_BOT_LEVEL))
 
         room, player_id, token = store.create(
             host_name=host_name,
             max_players=max_players,
             target_score=target_score,
             action_cards_always_unlocked=always_unlocked,
+            bot_difficulty=bot_difficulty,
         )
         return jsonify(
             {
@@ -329,6 +335,9 @@ def create_app(
                     if "action_cards_always_unlocked" in data
                     else None
                 ),
+                bot_difficulty=(
+                    str(data["bot_difficulty"]) if "bot_difficulty" in data else None
+                ),
             )
             store.broadcast(room)
             return jsonify({"room": serialize_room_for_player(room, player.id)})
@@ -387,6 +396,23 @@ def create_app(
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify({"room": serialize_room_for_player(room, player.id)})
+
+    @app.post("/api/rooms/<code>/action-choice")
+    def api_action_choice(code: str):
+        data = request.get_json(silent=True) or {}
+        keep = str(data.get("keep", ""))
+        with store.lock:
+            room = store.get_room(code)
+            player = _authenticate(room)
+            outcome = resolve_action_choice(room, player.id, keep)
+            store.broadcast(room)
+            store.schedule_bots_if_needed(room)
+            return jsonify(
+                {
+                    "outcome": outcome,
+                    "room": serialize_room_for_player(room, player.id),
+                }
+            )
 
     @app.post("/api/rooms/<code>/action")
     def api_play_action(code: str):
