@@ -43,6 +43,17 @@ ACTION_DESCRIPTIONS: Dict[str, str] = {
     ACTION_SHIELD: "يحمي من سرقة الحرامي ويعكس التأثير ليأخذ المحمي ورقة من المهاجم، ولا يمنع التبديل.",
 }
 
+# Action cards live in the same draw deck as the number cards, so a deck entry is a
+# plain int: 1..12 is a number card, and the codes below are action cards. Keeping the
+# deck as ints means hands, discard tracking and duplicate detection stay unchanged.
+ACTION_CARD_CODES: Dict[str, int] = {
+    ACTION_THIEF: 101,
+    ACTION_SWAP: 102,
+    ACTION_SHIELD: 103,
+}
+ACTION_CODE_TO_TYPE: Dict[int, str] = {code: kind for kind, code in ACTION_CARD_CODES.items()}
+ACTION_HAND_LIMIT = 1  # a player holds at most one action card at a time
+
 BOT_NAMES = [
     "روبوت صقر",
     "روبوت نجم",
@@ -113,6 +124,16 @@ class Room:
     players: List[Player] = field(default_factory=list)
     deck: List[int] = field(default_factory=list)
     discard_pile: List[int] = field(default_factory=list)
+    # Action cards that were spent or swapped out, kept apart from the number pile so
+    # the public 1..12 discard tracker stays purely numeric.
+    action_discard: List[str] = field(default_factory=list)
+    # Set when a player draws a second action card and must pick which one to keep.
+    # Shape: {"player_id": str, "drawn": action_type, "held": action_type}
+    pending_action_choice: Optional[Dict[str, str]] = None
+    # Everything that moved hands this round, so the end-of-round report can tell
+    # each player what actually happened to them (including cards played off their
+    # screen). Reset at the start of every round.
+    round_actions: List[Dict[str, Any]] = field(default_factory=list)
     current_turn_index: int = 0
     turn_started_at: float = 0.0
     turn_deadline: float = 0.0
@@ -189,7 +210,8 @@ def create_number_deck(rng: Optional[random.Random] = None) -> List[int]:
 
 
 def create_action_deck(num_players: int, rng: Optional[random.Random] = None) -> List[str]:
-    # Balanced pool of the 3 action card types so every player gets 1 secret 8th card.
+    # Balanced pool of the 3 action card types, sized to the table and shuffled into
+    # the shared deck so they come up as ordinary draws.
     copies_each = max(2, (num_players + 2) // 2)
     pool = (
         [ACTION_THIEF] * copies_each
@@ -197,7 +219,20 @@ def create_action_deck(num_players: int, rng: Optional[random.Random] = None) ->
         + [ACTION_SHIELD] * copies_each
     )
     (rng or random).shuffle(pool)
-    return pool[:num_players]
+    return pool
+
+
+def create_round_deck(num_players: int, rng: Optional[random.Random] = None) -> List[int]:
+    """The round deck: 96 number cards with the table's action cards shuffled in."""
+    rand = rng or random
+    deck = create_number_deck(rand)
+    deck.extend(ACTION_CARD_CODES[kind] for kind in create_action_deck(num_players, rand))
+    rand.shuffle(deck)
+    return deck
+
+
+def count_action_cards(deck: List[int]) -> int:
+    return sum(1 for card in deck if card in ACTION_CODE_TO_TYPE)
 
 
 def create_room(
@@ -362,18 +397,20 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     rand = rng or (random.Random(room.rng_seed) if room.rng_seed is not None else random)
     room.round_number += 1
     room.phase = "playing"
-    room.deck = create_number_deck(rand)
+    room.deck = create_round_deck(len(room.players), rand)
     room.discard_pile = []
+    room.action_discard = []
+    room.round_actions = []
+    room.pending_action_choice = None
     room.done_caller_id = None
     room.final_lap_queue = []
     room.awaiting_post_draw_done_choice = False
     room.round_summary = None
     room.last_event = None
 
-    action_cards = create_action_deck(len(room.players), rand)
-    for idx, player in enumerate(room.players):
+    for player in room.players:
         player.hand = []
-        player.action_card = action_cards[idx]
+        player.action_card = None
         player.action_used_this_round = False
         player.duplicate_shield = True
         player.fax_used = 0
@@ -386,7 +423,7 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     starter = room.current_player()
     room.add_log(
         "info",
-        f"بدأت الجولة {room.round_number}! الديك يحتوي على {len(room.deck)} كرت رقمي + كرت أكشن سري لكل لاعب. الدور الأول لـ {starter.name if starter else ''}.",
+        f"بدأت الجولة {room.round_number}! الديك يحتوي على {len(room.deck)} ورقة (أرقام + {count_action_cards(room.deck)} كرت أكشن مخلوط فيها). الدور الأول لـ {starter.name if starter else ''}.",
     )
 
 
@@ -452,6 +489,14 @@ def handle_turn_timeout(room: Room) -> bool:
     if player is None:
         return False
 
+    if room.pending_action_choice:
+        resolve_action_choice(room, player.id, "held")
+        room.add_log(
+            "fax",
+            f"⏱️ انتهى وقت {player.name} قبل اختيار كرت الأكشن، فاحتفظ بالكرت الذي كان معه ورمى الجديد.",
+        )
+        return True
+
     if room.awaiting_post_draw_done_choice:
         player.turns_taken += 1
         room.add_log("fax", f"⏱️ انتهى وقت {player.name}! تم إنهاء الدور دون إعلان Done.")
@@ -483,12 +528,17 @@ def handle_turn_timeout(room: Room) -> bool:
 
 def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
     player = _require_players_turn(room, player_id)
+    if room.pending_action_choice:
+        raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
         raise GameError("اختر إعلان Done أو إنهاء الدور أولاً.")
     if not room.deck:
         raise GameError("انتهى ورق الديك.")
 
     card = room.deck.pop()
+
+    if card in ACTION_CODE_TO_TYPE:
+        return _draw_action_card(room, player, ACTION_CODE_TO_TYPE[card])
 
     # Rule 4 + Duplicate Shield: Check duplicate on drawn card against current hand.
     if card in player.hand:
@@ -501,6 +551,14 @@ def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
                 f"🛡️ سحب {player.name} الرقم {card} مكرراً، لكن «حماية التكرار» أنقذته! احتفظ بأوراقه وخرجت الورقة المكررة فقط.",
             )
             room.set_event("shield_save", actor_id=player.id, card=card)
+            _record_round_action(
+                room,
+                "shield_save",
+                player,
+                None,
+                actor_msg=f"سحبت {card} مكرر، بس «حماية التكرار» أنقذتك وخرجت الورقة المكررة بس.",
+                target_msg="",
+            )
             if not room.deck and room.done_caller_id is None:
                 _finish_round(room, reason="deck_empty")
                 return {
@@ -528,6 +586,17 @@ def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
             f"سحب {player.name} الرقم {card} فتكرر مع ورقه! رمى كل أوراقه ({discarded_str}) في كومة الرمي وعاد للصفر.",
         )
         room.set_event("bust", actor_id=player.id, cards=discarded)
+        _record_round_action(
+            room,
+            "bust",
+            player,
+            None,
+            actor_msg=(
+                f"سحبت {card} مكرر فرميت كل ورقك ({discarded_str}) ورجعت للصفر."
+            ),
+            target_msg="",
+            impact=sum(discarded),
+        )
         # Check if deck ran out before Done was declared.
         if not room.deck and room.done_caller_id is None:
             _finish_round(room, reason="deck_empty")
@@ -566,8 +635,101 @@ def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
     return {"drawn": card, "busted": False, "round_ended": room.phase != "playing"}
 
 
+def _draw_action_card(room: Room, player: Player, action_type: str) -> Dict[str, Any]:
+    """Handle an action card coming off the shared deck.
+
+    Drawing one spends the turn just like a number card. A player holds at most one,
+    so a second one opens a choice between the new card and the one already in hand.
+    The card type stays private until it is played or discarded.
+    """
+    player.turns_taken += 1
+
+    if player.action_card is None:
+        player.action_card = action_type
+        room.add_log(
+            "action",
+            f"⚡ سحب {player.name} كرت أكشن من الديك واحتفظ به (ورقه الرقمي كما هو).",
+        )
+        room.set_event("action_drawn", actor_id=player.id)
+        if not room.deck and room.done_caller_id is None:
+            _finish_round(room, reason="deck_empty")
+            return {
+                "drawn_action": action_type,
+                "action_card": action_type,
+                "awaiting_action_choice": False,
+                "round_ended": True,
+            }
+        _advance_turn(room)
+        return {
+            "drawn_action": action_type,
+            "action_card": action_type,
+            "awaiting_action_choice": False,
+            "round_ended": room.phase != "playing",
+        }
+
+    held = player.action_card
+    room.pending_action_choice = {
+        "player_id": player.id,
+        "drawn": action_type,
+        "held": held,
+    }
+    room.add_log(
+        "action",
+        f"⚡ سحب {player.name} كرت أكشن ثانياً وهو يملك واحداً بالفعل — عليه أن يختار أيهما يحتفظ به.",
+    )
+    room.set_event("action_choice", actor_id=player.id)
+    _reset_turn_timer(room)
+    room.version += 1
+    return {
+        "drawn_action": action_type,
+        "held_action": held,
+        "awaiting_action_choice": True,
+        "round_ended": False,
+    }
+
+
+def resolve_action_choice(room: Room, player_id: str, keep: str) -> Dict[str, Any]:
+    """Resolve a pending "you drew a second action card" choice.
+
+    keep="new" keeps the freshly drawn card, keep="held" keeps the one already in hand.
+    The other card goes to the action discard pile.
+    """
+    player = _require_players_turn(room, player_id)
+    pending = room.pending_action_choice
+    if not pending or pending.get("player_id") != player_id:
+        raise GameError("لا يوجد اختيار كرت أكشن معلّق الآن.")
+    if keep not in ("new", "held"):
+        raise GameError("اختيار غير صالح لكرت الأكشن.")
+
+    drawn = pending["drawn"]
+    held = pending["held"]
+    kept, discarded = (drawn, held) if keep == "new" else (held, drawn)
+
+    player.action_card = kept
+    room.action_discard.append(discarded)
+    room.pending_action_choice = None
+    room.add_log(
+        "action",
+        f"⚡ احتفظ {player.name} بكرت أكشن ورمى الآخر («{ACTION_LABELS[discarded]}») في كومة الرمي.",
+    )
+    room.set_event("action_choice_made", actor_id=player.id, discarded=discarded)
+
+    if not room.deck and room.done_caller_id is None:
+        _finish_round(room, reason="deck_empty")
+        return {"kept_action": kept, "discarded_action": discarded, "round_ended": True}
+
+    _advance_turn(room)
+    return {
+        "kept_action": kept,
+        "discarded_action": discarded,
+        "round_ended": room.phase != "playing",
+    }
+
+
 def pass_fax(room: Room, player_id: str) -> None:
     player = _require_players_turn(room, player_id)
+    if room.pending_action_choice:
+        raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
         # Player chose not to call Done right after drawing their 7th card.
         player.turns_taken += 1
@@ -600,6 +762,8 @@ def pass_fax(room: Room, player_id: str) -> None:
 
 def declare_done(room: Room, player_id: str) -> None:
     player = _require_players_turn(room, player_id)
+    if room.pending_action_choice:
+        raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.done_caller_id is not None:
         raise GameError("تم إعلان Done بالفعل في هذه الجولة.")
     if not player.can_declare_done(room.laps_completed()):
@@ -644,6 +808,8 @@ def play_action_card(
     rng: Optional[random.Random] = None,
 ) -> Dict[str, Any]:
     player = _require_players_turn(room, player_id)
+    if room.pending_action_choice:
+        raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
         raise GameError("لا يمكنك استخدام كرت أكشن بعد السحب؛ اختر Done أو إنهاء الدور.")
     if not player.action_card:
@@ -680,6 +846,17 @@ def play_action_card(
                     f"حاول {player.name} استخدام «الحرامي» ضد {target.name}، لكن «الحماية» انعكست وأخذ {target.name} ورقة من {player.name}!",
                 )
                 room.set_event("thief_reflected", actor_id=player.id, target_id=target.id, stole_card=True)
+                _record_round_action(
+                    room,
+                    "thief_reflected",
+                    player,
+                    target,
+                    actor_msg=(
+                        f"حاولت «الحرامي» على {target.name}، بس حمايته عكست عليك وخد منك ورقة ({stolen_card})."
+                    ),
+                    target_msg="",
+                    impact=stolen_card,
+                )
                 room.version += 1
                 return {
                     "action": ACTION_THIEF,
@@ -710,6 +887,19 @@ def play_action_card(
             f"استخدم {player.name} «الحرامي» وسرق ورقة من {target.name} (معه الآن {len(player.hand)} ورقات).",
         )
         room.set_event("thief", actor_id=player.id, target_id=target.id)
+        _record_round_action(
+            room,
+            "thief",
+            player,
+            target,
+            actor_msg=f"استخدمت «الحرامي» وسرقت ورقة ({stolen_card}) من {target.name}.",
+            target_msg=(
+                f"{player.name} استخدم «الحرامي» عليك وسرق منك ورقة ({stolen_card}) — "
+                f"مجموعك بقى {target.hand_sum()}."
+            ),
+            impact=stolen_card,
+            hurt_target=True,
+        )
         room.version += 1
         return {
             "action": ACTION_THIEF,
@@ -723,7 +913,24 @@ def play_action_card(
 
         # Rule 6: Swap pierces Shield and swaps entire number-card hands.
         pierced = target.action_card == ACTION_SHIELD
+        before_actor = player.hand_sum()
+        before_target = target.hand_sum()
         player.hand, target.hand = target.hand, player.hand
+        _record_round_action(
+            room,
+            "swap",
+            player,
+            target,
+            actor_msg=(
+                f"استخدمت «التبديل» مع {target.name}: كان معاك {before_actor} وبقى معاك {player.hand_sum()}."
+            ),
+            target_msg=(
+                f"{player.name} استخدم «التبديل» عليك وبدّل ورقك كله: كان معاك {before_target} "
+                f"وبقى معاك {target.hand_sum()}."
+            ),
+            impact=abs(target.hand_sum() - before_target),
+            hurt_target=target.hand_sum() < before_target,
+        )
         note = " (واخترق كرت الحماية!)" if pierced else ""
         room.add_log(
             "action",
@@ -737,6 +944,87 @@ def play_action_card(
         }
 
     raise GameError("نوع كرت الأكشن غير معروف.")
+
+
+def _record_round_action(
+    room: Room,
+    kind: str,
+    actor: Player,
+    target: Optional[Player],
+    actor_msg: str,
+    target_msg: str,
+    impact: int = 0,
+    hurt_target: bool = False,
+) -> None:
+    room.round_actions.append(
+        {
+            "kind": kind,
+            "actor_id": actor.id,
+            "actor_name": actor.name,
+            "target_id": target.id if target else None,
+            "target_name": target.name if target else None,
+            "actor_msg": actor_msg,
+            "target_msg": target_msg,
+            "impact": impact,
+            "hurt_target": hurt_target,
+        }
+    )
+
+
+def _explain_round(room: Room, player: Player, result: Dict[str, Any]) -> List[str]:
+    """Plain-language reasons for how this player's round went, biggest hit first."""
+    reasons: List[str] = []
+
+    hits = [
+        act
+        for act in room.round_actions
+        if act["target_id"] == player.id and act["hurt_target"] and act["actor_id"] != player.id
+    ]
+    hits.sort(key=lambda act: -act["impact"])
+    for act in hits[:2]:
+        reasons.append(act["target_msg"])
+
+    own = [
+        act
+        for act in room.round_actions
+        if act["actor_id"] == player.id and act["kind"] in ("bust", "shield_save", "thief_reflected")
+    ]
+    for act in own[:2]:
+        reasons.append(act["actor_msg"])
+
+    return reasons
+
+
+def _verdict_for(
+    result: Dict[str, Any],
+    max_valid_sum: int,
+    top_names: str,
+    reason: str,
+) -> str:
+    score = result["hand_sum"]
+    if result["is_round_winner"]:
+        if result["is_done_caller"]:
+            return (
+                f"كسبت الجولة: أعلنت Done ومجموعك {score} كان الأعلى الصحيح، "
+                f"وخدت {result['delta']} نقطة."
+            )
+        return f"كسبت الجولة بمجموع {score} وخدت {result['delta']} نقطة."
+
+    if result["is_done_caller"] and result["penalty"] > 0:
+        return (
+            f"إعلان Done كان غلط: مجموعك {score} مكانش الأعلى الصحيح، "
+            f"فاتخصم {result['penalty']} من رصيدك."
+        )
+    if result["has_duplicate"]:
+        return f"ورقك كان فيه تكرار فاتستبعد من الحساب (مجموعه كان {score})."
+    if score == 0:
+        return "خلصت الجولة من غير ورق، فمكانش ليك مجموع تدخل بيه."
+    if max_valid_sum > score:
+        gap = max_valid_sum - score
+        return f"مجموعك {score} وأعلى مجموع صحيح كان {max_valid_sum} عند {top_names} — فرق {gap}."
+    if reason == "deck_empty":
+        return f"انتهى الديك ومجموعك {score} مكانش الأعلى."
+    return f"مجموعك {score} مكانش كفاية للفوز بالجولة."
 
 
 def _finish_round(room: Room, reason: str) -> None:
@@ -900,6 +1188,11 @@ def _finish_round(room: Room, reason: str) -> None:
     else:
         room.phase = "round_over"
 
+    top_names = " و ".join(p.name for p in top_players)
+    for row in player_results:
+        row["verdict"] = _verdict_for(row, max_valid_sum, top_names, reason)
+        row["reasons"] = _explain_round(room, room.get_player(row["player_id"]), row)
+
     room.round_summary = {
         "round_number": room.round_number,
         "reason": reason,
@@ -963,6 +1256,18 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
         viewer and current and current.id == viewer.id and room.phase == "playing"
     )
 
+    pending = room.pending_action_choice
+    action_choice_payload: Optional[Dict[str, Any]] = None
+    if pending and viewer is not None and pending.get("player_id") == viewer.id:
+        action_choice_payload = {
+            "drawn": pending["drawn"],
+            "held": pending["held"],
+            "drawn_label": ACTION_LABELS.get(pending["drawn"], ""),
+            "held_label": ACTION_LABELS.get(pending["held"], ""),
+            "drawn_description": ACTION_DESCRIPTIONS.get(pending["drawn"], ""),
+            "held_description": ACTION_DESCRIPTIONS.get(pending["held"], ""),
+        }
+
     return {
         "code": room.code,
         "host_id": room.host_id,
@@ -973,7 +1278,11 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
         "phase": room.phase,
         "round_number": room.round_number,
         "deck_count": len(room.deck),
+        "action_deck_count": count_action_cards(room.deck),
         "discard_pile": list(room.discard_pile),
+        "action_discard": list(room.action_discard),
+        "action_choice": action_choice_payload,
+        "action_choice_player_id": pending["player_id"] if pending else None,
         "discard_counts": discard_counts,
         "current_turn_player_id": current.id if current else None,
         "is_viewer_turn": is_viewer_turn,
@@ -1029,6 +1338,17 @@ def _estimate_bust_probability(room: Room, player: Player) -> float:
     return min(1.0, danger_cards / total_unknown)
 
 
+def _bot_action_rank(action_type: Optional[str], hand_size: int) -> int:
+    """Rough preference order a bot uses when it has to choose between two action cards."""
+    if action_type == ACTION_SHIELD:
+        return 3 if hand_size >= 4 else 1
+    if action_type == ACTION_THIEF:
+        return 2
+    if action_type == ACTION_SWAP:
+        return 2 if hand_size <= 3 else 1
+    return 0
+
+
 def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
     """Execute one action for the current player if they are a bot. Returns True if acted."""
     if room.phase != "playing":
@@ -1038,6 +1358,15 @@ def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
         return False
 
     rand = rng or random
+
+    # 0. A pending action-card choice must be settled before anything else.
+    if room.pending_action_choice:
+        pending = room.pending_action_choice
+        keep = "new" if _bot_action_rank(pending["drawn"], len(bot.hand)) > _bot_action_rank(
+            pending["held"], len(bot.hand)
+        ) else "held"
+        resolve_action_choice(room, bot.id, keep)
+        return True
 
     # 1. If bot just drew its 7th+ distinct card and must choose Done or Pass:
     if room.awaiting_post_draw_done_choice:
