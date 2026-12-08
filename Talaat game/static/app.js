@@ -1280,7 +1280,7 @@
         pressersEl.textContent =
           pressers.length > 1
             ? `⚔️ مواجهة Done بين ${pressers.length} لاعبين: ${names} — أعلى ورق بينهم بس هو اللي هياخد الجولة.`
-            : `🏁 داس Done: ${names}. المقارنة لسه بينه وبين نفسه.`;
+            : `🏁 داس Done: ${names}. محدش داس معاه لحد دلوقتي.`;
       }
 
       // Anyone still in the round may join the showdown until the action phase starts.
@@ -1305,6 +1305,7 @@
       !room.action_choice &&
       room.deck_count > 0 &&
       Number((viewer && viewer.hand_count) || 0) < 7 &&
+      !room.is_viewer_done_presser &&
       !state.busy;
     const deckBtn = $("deckClickTarget");
     deckBtn.disabled = !canDraw;
@@ -1529,7 +1530,11 @@
     $("myPlayerName").textContent = viewer.name;
     $("myTotalScore").textContent = String(viewer.total_score);
     $("myTargetRef").textContent = String(room.target_score);
-    $("myDoneTag").classList.toggle("hidden", !viewer.is_done_caller);
+    const handFrozen = Boolean(viewer.is_done_caller || room.is_viewer_done_presser);
+    $("myDoneTag").classList.toggle("hidden", !handFrozen);
+    if (handFrozen) {
+      $("myDoneTag").textContent = viewer.is_done_caller ? "🏁 Done" : "⚔️ Done";
+    }
 
     const hand = viewer.hand || [];
     $("myCardCount").textContent = String(hand.length);
@@ -2252,7 +2257,10 @@
       const data = await apiFetch(`/api/rooms/${state.roomCode}/done`, { method: "POST" });
       state.busy = false;
       applyRoomState(data.room);
-      showToast("أعلنت Done! بدأت اللفة الأخيرة — وكرت الأكشن بتاعك محفوظ لآخر الجولة.", "success");
+      showToast(
+        "أعلنت Done! ورقك وقف عند كده ومش هتسحب تاني في الجولة دي — وكرت الأكشن بتاعك محفوظ لآخر الجولة.",
+        "success",
+      );
     } catch (err) {
       state.busy = false;
       showToast(err.message, "error");
@@ -2268,7 +2276,7 @@
       state.busy = false;
       applyRoomState(data.room);
       showToast(
-        "دست Done كمان! دلوقتي المقارنة بين كل اللي داسوا Done، وأعلى ورق بينهم هو اللي هياخد الجولة.",
+        "دست Done كمان! ورقك وقف زي ما هو ومش هتسحب تاني في اللفة دي — المقارنة بين كل اللي داسوا Done وأعلى ورق فيهم هياخد الجولة.",
         "success",
       );
     } catch (err) {
