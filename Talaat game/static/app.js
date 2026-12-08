@@ -383,6 +383,16 @@
     return data;
   }
 
+  async function resyncRoom() {
+    if (!state.roomCode || !state.playerToken) return;
+    try {
+      const data = await apiFetch(`/api/rooms/${encodeURIComponent(state.roomCode)}`);
+      if (data && data.room) applyRoomState(data.room);
+    } catch (_) {
+      // The stream will retry on its own; a failed resync is not worth a toast.
+    }
+  }
+
   function connectStream() {
     if (state.eventSource) {
       state.eventSource.close();
@@ -399,6 +409,11 @@
         // Ignore malformed SSE payload
       }
     });
+    es.onerror = () => {
+      // The browser retries the stream by itself, but a dropped connection can
+      // leave the board on a stale state, so pull a fresh snapshot too.
+      resyncRoom();
+    };
     state.eventSource = es;
   }
 
@@ -424,6 +439,12 @@
         else if (newest.kind === "done") sfxAlarm();
       }
       state.lastLogIdSeen = newest.id;
+    }
+
+    if (roomData.phase !== "playing") {
+      $("targetModal").classList.add("hidden");
+      const thiefModal = $("thiefPickModal");
+      if (thiefModal) thiefModal.classList.add("hidden");
     }
 
     if (prevPhase !== "playing" && roomData.phase === "playing") {
@@ -1440,6 +1461,13 @@
 
     const hand = viewer.hand || [];
     $("myCardCount").textContent = String(hand.length);
+    const cardsExtra = $("myCardsExtra");
+    if (cardsExtra) {
+      // A steal or a shield reflection can push the hand past 7; it just cannot draw again.
+      // Only the suffix is rewritten: replacing the badge's markup would destroy
+      // #myCardCount and the next render would throw on a missing element.
+      cardsExtra.textContent = hand.length > 7 ? " (زيادة من كرت)" : " / 7";
+    }
     $("myHandSum").textContent = String(viewer.hand_sum || 0);
     $("myDuplicateBadge").classList.toggle("hidden", !viewer.has_duplicate);
 
@@ -1614,7 +1642,7 @@
     }
     box.classList.remove("hidden");
 
-    const build = (slotEl, kind, type, label) => {
+    const build = (slotEl, kind, type, label, description) => {
       if (!slotEl) return;
       slotEl.className = `action-choice-slot action-${type} ${state.busy ? "is-busy" : ""}`;
       slotEl.innerHTML = "";
@@ -1638,13 +1666,19 @@
       slotEl.appendChild(tag);
       slotEl.appendChild(icon);
       slotEl.appendChild(name);
+      if (description) {
+        const desc = document.createElement("span");
+        desc.className = "choice-slot-desc";
+        desc.textContent = description;
+        slotEl.appendChild(desc);
+      }
       slotEl.appendChild(keep);
       slotEl.disabled = state.busy;
       slotEl.onclick = () => handleActionChoice(kind);
     };
 
-    build($("actionChoiceNew"), "new", choice.drawn, choice.drawn_label);
-    build($("actionChoiceHeld"), "held", choice.held, choice.held_label);
+    build($("actionChoiceNew"), "new", choice.drawn, choice.drawn_label, choice.drawn_description);
+    build($("actionChoiceHeld"), "held", choice.held, choice.held_label, choice.held_description);
   }
 
   function renderLogList(container, logs) {
@@ -1713,7 +1747,7 @@
       btn.className = "thief-pick-card";
       btn.textContent = "؟";
       btn.disabled = state.busy;
-      btn.addEventListener("click", () => handlePlayAction(target.id, i));
+      btn.addEventListener("click", () => handlePlayAction(target.id, i, count));
       box.appendChild(btn);
     }
     $("thiefPickModal").classList.remove("hidden");
@@ -2191,7 +2225,7 @@
     }
   }
 
-  async function handlePlayAction(targetId, cardIndex = null) {
+  async function handlePlayAction(targetId, cardIndex = null, handCount = null) {
     if (state.busy) return;
     state.busy = true;
     $("targetModal").classList.add("hidden");
@@ -2202,6 +2236,10 @@
       const payload = { target_id: targetId };
       if (cardIndex !== null && cardIndex !== undefined) {
         payload.card_index = cardIndex;
+      }
+      if (handCount !== null && handCount !== undefined) {
+        // The server rejects the pick if that hand changed under us.
+        payload.hand_count = handCount;
       }
       const data = await apiFetch(`/api/rooms/${state.roomCode}/${endpoint}`, {
         method: "POST",
@@ -2381,6 +2419,11 @@
     ["pointerdown", "touchstart", "keydown"].forEach((evt) => {
       document.addEventListener(evt, unlockAudio, { passive: true });
     });
+    // A phone that slept comes back to a board it may have missed updates for.
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) resyncRoom();
+    });
+    window.addEventListener("online", resyncRoom);
   }
 
   async function init() {
@@ -2388,13 +2431,18 @@
     setInterval(updateTurnTimerUI, 250);
 
     const params = new URLSearchParams(window.location.search);
-    const inviteCode = params.get("room");
+    const inviteCode = (params.get("room") || "").trim().toUpperCase();
     if (inviteCode) {
-      $("joinCodeInput").value = inviteCode.trim().toUpperCase();
+      $("joinCodeInput").value = inviteCode;
     }
 
     const saved = loadSession();
-    if (saved && saved.roomCode && saved.playerToken) {
+    // An invite link must win over whatever room this tab last sat in, otherwise
+    // a guest who has used the app before lands straight back in the old room.
+    const inviteBeatsSession = Boolean(
+      inviteCode && saved && saved.roomCode && saved.roomCode.toUpperCase() !== inviteCode
+    );
+    if (saved && saved.roomCode && saved.playerToken && !inviteBeatsSession) {
       state.roomCode = saved.roomCode;
       state.playerId = saved.playerId;
       state.playerToken = saved.playerToken;
@@ -2407,6 +2455,16 @@
       }
     } else {
       render();
+      if (inviteCode) {
+        // Land on the join form with the code filled in, cursor in the name field.
+        showHomePanel("join");
+        $("joinCodeInput").value = inviteCode;
+        const nameInput = $("joinNameInput");
+        if (nameInput) {
+          nameInput.focus();
+        }
+        showToast(`دعوة للغرفة ${inviteCode} — اكتب اسمك وادخل`, "success");
+      }
     }
   }
 

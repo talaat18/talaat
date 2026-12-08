@@ -5719,3 +5719,267 @@ body.in-game .my-cards-container .num-card.is-face-missing::after {
     overflow: visible;
   }
 }
+
+/* ============================================================
+   Phone dock, result modal and table chrome sized for a 360-430px
+   screen. Kept last so it wins over the earlier compact rules.
+   ============================================================ */
+@media (max-width: 430px) {
+  /* Nothing in the table may force the page wider than the phone. */
+  body.in-game .my-cards-container {
+    min-width: 0;
+  }
+
+  body.in-game .table-arena::before {
+    width: 220px;
+    height: 220px;
+    border-radius: 26px;
+  }
+
+  /* Identity + hand stats on one row, Fax/Done full width underneath,
+     so Done can never be pushed off the left edge in RTL. */
+  body.in-game .my-dock-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
+    grid-template-areas:
+      "identity stats"
+      "controls controls";
+    align-items: center;
+    gap: 6px 8px;
+    flex-wrap: wrap;
+  }
+
+  body.in-game .my-identity {
+    grid-area: identity;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  body.in-game .my-identity > div {
+    min-width: 0;
+  }
+
+  body.in-game .my-name-line {
+    min-width: 0;
+  }
+
+  body.in-game .my-name-line strong {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+
+  body.in-game .hand-badges {
+    grid-area: stats;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    overflow: visible;
+    max-width: 100%;
+    row-gap: 4px;
+  }
+
+  body.in-game .hand-badges .badge {
+    font-size: 0.6rem;
+    padding: 2px 6px;
+  }
+
+  body.in-game .turn-controls {
+    grid-area: controls;
+    width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  body.in-game .turn-controls .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 0.88rem;
+    padding: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A seat chip must stay inside its seat, and never sit on the card dots. */
+  body.in-game .seat-done-flag {
+    font-size: 10px;
+    padding: 2px 6px;
+    gap: 3px;
+  }
+
+  .toast-container {
+    max-width: calc(100vw - 20px);
+  }
+}
+
+.seat-done-flag {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}
+
+/* Result modal: the primary button stays on screen, the middle scrolls. */
+.modal-card.result-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 720px);
+  overflow: hidden;
+}
+
+.result-card > .modal-header,
+.result-card > #resultHero,
+.result-card > .modal-footer {
+  flex: 0 0 auto;
+}
+
+.result-card > .result-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.result-card > .modal-footer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(201, 162, 39, 0.35);
+}
+
+@media (max-width: 430px) {
+  .modal-card.result-card {
+    max-height: 88dvh;
+    padding: 12px;
+  }
+
+  .result-card .modal-header {
+    margin-bottom: 6px;
+  }
+
+  .result-card .result-hero {
+    padding: 10px 12px;
+    gap: 4px;
+  }
+
+  .result-card .hero-mark {
+    width: 52px;
+    height: 52px;
+    font-size: 1.5rem;
+  }
+
+  .result-card .hero-text {
+    font-size: 1rem;
+  }
+
+  .result-card > .modal-footer .btn {
+    width: 100%;
+  }
+}
+
+/* The status row must not push the page wider than the phone: at 360 the
+   chips row overflowed left and dragged the whole layout to 492px. */
+@media (max-width: 430px) {
+  body.in-game .game-status-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  body.in-game .status-chips {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  body.in-game .turn-status-group {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+}
+
+/* Keep the hand row on screen at 360x800: the dock was tall enough to push
+   the cards past the bottom edge. */
+@media (max-width: 430px) {
+  body.in-game .my-score-line {
+    font-size: 0.64rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body.in-game .my-cards-container {
+    padding: 8px;
+    min-height: 0;
+    gap: 8px;
+  }
+
+  body.in-game .my-cards-container .num-card {
+    width: 58px;
+    height: 84px;
+  }
+}
+
+/* Start-screen tagline: his own line, set as a gold hairline-underlined mark
+   under the logo. Hidden once the game starts so the in-game header stays tight. */
+.brand-tagline {
+  margin: 2px 0 3px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: #d9b44a;
+  background: linear-gradient(100deg, #f4e3b2 0%, #d9b44a 46%, #f8efd2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  display: inline-block;
+  position: relative;
+  padding-bottom: 5px;
+}
+
+.brand-tagline::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
+  width: 78%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(217, 180, 74, 0.95), rgba(217, 180, 74, 0));
+}
+
+body.in-game .brand-tagline {
+  display: none;
+}
+
+@media (max-width: 430px) {
+  .brand-tagline {
+    font-size: 0.82rem;
+    padding-bottom: 4px;
+  }
+}
+
+/* Keep-one chooser: the effect line, clamped so two long cards still fit. */
+.choice-slot-desc {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+  opacity: 0.88;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.action-choice-slot .choice-slot-keep {
+  margin-top: auto;
+}

@@ -28,6 +28,7 @@
         </button>
         <div>
           <h1 class="brand-title">Talaat</h1>
+          <p class="brand-tagline">طلعت جيم مش هتطلع من الجيم</p>
           <p class="brand-sub">لعبة ورق جماعية سرّية • 2 إلى 8 لاعبين • الهدف تختاره: 100 أو 150 أو 200</p>
         </div>
       </div>
@@ -113,7 +114,7 @@
               </div>
             </div>
             <label class="checkbox-field">
-              <input id="createAlwaysUnlocked" type="checkbox" />
+              <input id="createAlwaysUnlocked" type="checkbox" checked />
               <span>تفعيل كروت الأكشن طوال الجولة (بدلاً من أواخر الجولة/الحسم فقط)</span>
             </label>
             <button class="btn btn-primary btn-lg" type="submit">🚀 إنشاء الغرفة والحصول على الكود</button>
@@ -330,7 +331,7 @@
               </div>
 
               <div class="hand-badges">
-                <span class="badge badge-sky">الأوراق: <strong id="myCardCount">0</strong> / 7</span>
+                <span class="badge badge-sky" id="myCardsBadge">الأوراق: <strong id="myCardCount">0</strong><span id="myCardsExtra"> / 7</span></span>
                 <span class="badge badge-gold">المجموع: <strong id="myHandSum">0</strong></span>
                 <span id="myDupShieldBadge" class="badge badge-emerald">🛡️ حماية التكرار: متاحة (1)</span>
                 <span id="myDuplicateBadge" class="badge badge-danger hidden">⚠️ يوجد تكرار!</span>
@@ -417,7 +418,7 @@
   <!-- MODAL: Round Over / Game Over Summary -->
   <div id="roundResultModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop"></div>
-    <div class="modal-card modal-wide">
+    <div class="modal-card modal-wide result-card">
       <div class="modal-header">
         <h3 id="resultModalTitle">نتيجة الجولة</h3>
       </div>
@@ -427,13 +428,15 @@
         <div class="hero-delta" id="resultHeroDelta"></div>
       </div>
 
-      <div id="resultModalBanner" class="result-banner"></div>
+      <div class="result-scroll">
+        <div id="resultModalBanner" class="result-banner"></div>
 
-      <h4 class="standings-title">الترتيب العام</h4>
-      <div id="resultStandings" class="result-standings"></div>
+        <h4 class="standings-title">الترتيب العام</h4>
+        <div id="resultStandings" class="result-standings"></div>
 
-      <div id="resultWhyBox" class="why-box"></div>
-      <div id="resultPlayersTable" class="result-players-table"></div>
+        <div id="resultWhyBox" class="why-box"></div>
+        <div id="resultPlayersTable" class="result-players-table"></div>
+      </div>
       <div id="resultModalFooter" class="modal-footer"></div>
     </div>
   </div>
@@ -485,7 +488,7 @@
           <li><strong>الديك:</strong> 96 ورقة أرقام (1 إلى 12، بواقع 8 نسخ لكل رقم). ورقك سري لك وحدك، وكومة الورق المرمي مكشوفة للجميع.</li>
           <li><strong>في دورك:</strong> اضغط على <strong>كومة السحب في منتصف الطاولة</strong> لسحب ورقة، أو اختر <strong>فاكس</strong> لتمرير الدور دون سحب (مسموح لك بـ <strong>3 مرات فاكس فقط</strong> في الجولة الواحدة).</li>
           <li><strong>قاعدة التكرار وحماية التكرار:</strong> معك <strong>حماية واحدة في كل جولة</strong> عند سحب أول رقم مكرر (تحميك وتخرج الورقة المكررة فقط دون خسارة أوراقك). وإذا تكرر رقم مرة ثانية بدون حماية، تهتز أوراقك وتُرمى جميعها في كومة الرمي المكشوفة وتبدأ من الصفر!</li>
-              <li><strong>اليد الكاملة (٧ أوراق):</strong> أول ما يوصل ورقك ٧ أوراق مختلفة بتقف عن السحب خالص — مفيش سحب تاني ولا كروت أكشن جديدة لحد آخر الجولة، ومفيش فاكس يتخصم منك. اللي تقدر تعمله وقتها: تدوس <strong>Done</strong> أو تستنى حد تاني يدوس. وفرصتك الأخيرة إنك تكسب كارت أكشن بتبقى قبل ما تكمل الـ٧.</li>
+              <li><strong>اليد الكاملة (٧ أوراق):</strong> أول ما يوصل ورقك ٧ أوراق مختلفة بتقف عن السحب خالص — مفيش سحب تاني ولا كروت أكشن جديدة لحد آخر الجولة، ومفيش فاكس يتخصم منك. اللي تقدر تعمله وقتها: تدوس <strong>Done</strong> أو تستنى حد تاني يدوس. وفرصتك الأخيرة إنك تكسب كارت أكشن بتبقى قبل ما تكمل الـ٧. ولو الحرامي سرق لك ورقة أو الحماية عكست عليك وخدت ورقة، يدك بتزيد عن الـ٧ عادي، بس مش هتسحب تاني أبداً، والجولة بتتحسب على اللي في إيدك.</li>
           <li><strong>إعلان Done واللفة الأخيرة:</strong> يمكنك إعلان Done عند جمع 7 ورقات مختلفة، <strong>أو قبل إكمال 7 ورقات بعد مرور لفتين كاملتين على الأقل</strong> (بشرط وجود ورقة واحدة بدون تكرار). عندها تتحط علامة <strong>🏁</strong> على كرسي اللي أعلن، وياخد كل لاعب <strong>لفة أخيرة واحدة</strong> يسحب فيها ورقته الأخيرة. وخلال اللفة الأخيرة دي أي لاعب تاني يقدر يدوس <strong>⚔️ Done</strong> كمان من الزرار اللي بيظهر فوق الطاولة لو شايف إن ورقه أعلى. وإذا نفد الديك تنتهي الجولة فوراً.</li>
           <li><strong>كروت الأكشن:</strong> مخلوطة في نفس الديك مع ورق الأرقام، فممكن تسحب كرت أكشن بدل رقم. سحبه بياخد دورك زي أي سحب، وبيتحفظ معاك لحد آخر الجولة، ومعاك <strong>كرت أكشن واحد بس</strong> — لو سحبت كرت تاني وانت معاك واحد، تختار واحد فيهم والتاني يرمى في المرمى. وتُستخدم في أواخر الجولة/الحسم (عند وصول أحد لـ 5 أوراق أو بقاء 24 ورقة بالديك)، وفي <strong>اللفة الأخيرة</strong> بعد ما كل اللاعبين يسحبوا آخر ورقة بتبدأ <strong>مرحلة كروت الأكشن</strong>: كل واحد معاه كرت يستخدمه أو يسيب، واحد ورا التاني بالترتيب، واللي أعلن Done بيلعب <strong>آخر واحد</strong>، وبعدها تتحسب الجولة:
             <ul>
