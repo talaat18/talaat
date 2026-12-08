@@ -37,13 +37,31 @@
     <!-- SCREEN 1: HOME (CREATE / JOIN) -->
     <main id="homeScreen" class="screen">
       <section class="hero-banner">
-        <div class="hero-pill">✨ لعبة تفاعلية سريعة • مزامنة فورية</div>
+        <div class="hero-pill">طلعت • لعبة ورق</div>
         <h2>اجمع 7 ورقات مختلفة.. واحذر التكرار!</h2>
-        <p>كل لاعب يرى ورقه بسرّية تامة على شاشته، مع طاولة لعب مشرقة، كروت أكشن حاسمة (الحرامي، التبديل، الحماية)، وإمكانية اللعب مع الأصدقاء أو الروبوتات.</p>
+        <p>ورق سرّي على شاشتك، طاولة لعبة حقيقية، وكروت أكشن حاسمة. العب مع أصحابك أو مع الروبوتات.</p>
       </section>
+
+      <div class="home-choices">
+        <button type="button" class="home-choice" data-panel="create">
+          <span class="hc-icon">✨</span>
+          <span class="hc-en">Create Room</span>
+          <span class="hc-ar">إنشاء غرفة جديدة</span>
+        </button>
+        <button type="button" class="home-choice" data-panel="join">
+          <span class="hc-icon">🚪</span>
+          <span class="hc-en">Join Room</span>
+          <span class="hc-ar">الانضمام لغرفة بكود</span>
+        </button>
+      </div>
+
+      <button type="button" id="settingsBtn" class="home-settings">
+        <span>⚙️</span> Settings
+      </button>
 
       <div class="home-grid">
         <!-- Create Room Card -->
+        <div id="createPanel" class="home-panel hidden">
         <section class="panel home-card">
           <div class="panel-header">
             <h3>✨ إنشاء غرفة جديدة</h3>
@@ -84,8 +102,10 @@
             <button class="btn btn-primary btn-lg" type="submit">🚀 إنشاء الغرفة والحصول على الكود</button>
           </form>
         </section>
+        </div>
 
         <!-- Join Room Card -->
+        <div id="joinPanel" class="home-panel hidden">
         <section class="panel home-card">
           <div class="panel-header">
             <h3>🚪 الانضمام لغرفة بكود</h3>
@@ -106,6 +126,24 @@
             <strong>💡 للتجربة السريعة:</strong> افتح تبويباً آخر وانضم بنفس الكود لتجربة سرية الأوراق بين اللاعبين، أو أضف روبوتات (Bots) داخل الغرفة!
           </div>
         </section>
+        </div>
+
+        <!-- Settings -->
+        <div id="settingsPanel" class="home-panel hidden">
+          <section class="panel home-card">
+            <div class="panel-header">
+              <h3>⚙️ Settings</h3>
+            </div>
+            <div class="form-stack">
+              <button id="settingsSoundBtn" class="btn btn-soft btn-lg" type="button">🔊 تشغيل / كتم الصوت</button>
+              <button id="settingsRulesBtn" class="btn btn-soft btn-lg" type="button">📖 قواعد اللعبة</button>
+            </div>
+          </section>
+        </div>
+
+        <div id="homeBackRow" class="hidden">
+          <button id="homeBackBtn" class="btn btn-ghost" type="button">↩ رجوع</button>
+        </div>
       </div>
     </main>
 
@@ -211,7 +249,7 @@
                     <span class="deck-layer layer-3"></span>
                     <span class="deck-layer layer-2"></span>
                     <span class="deck-layer layer-1">
-                      <span class="deck-brand-mark">Talaat</span>
+                      <span class="deck-brand-mark">طلعت</span>
                       <span id="deckBigCount" class="deck-count-big">96</span>
                       <span id="deckTapHint" class="deck-tap-hint">اسحب</span>
                     </span>

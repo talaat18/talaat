@@ -11,6 +11,11 @@
 
   const ACTION_ICONS = { thief: "🕵️", swap: "🔄", shield: "🛡️" };
 
+  // How long a drawn card stays in front of its owner, and how long everyone
+  // else watches that player's card back travel before the turn moves on.
+  const REVEAL_MS = 1000;
+  const OPPONENT_DRAW_HOLD_MS = 1000;
+
   // Inline SVG art so the action cards stay sharp at any size with no assets.
   const ACTION_ART = {
     thief: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -24,10 +29,10 @@
       <path d="M27 50h10" stroke="#c026d3" stroke-width="2" stroke-linecap="round"/>
     </svg>`,
     swap: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="7" y="19" width="17" height="25" rx="3.5" transform="rotate(-13 15.5 31.5)" fill="#22d3ee" stroke="#ecfeff" stroke-width="2.2"/>
-      <rect x="40" y="17" width="17" height="25" rx="3.5" transform="rotate(13 48.5 29.5)" fill="#0e7490" stroke="#ecfeff" stroke-width="2.2"/>
-      <path d="M20 49c8 5.5 18 5.5 25-1.5" stroke="#f0f9ff" stroke-width="3" stroke-linecap="round" fill="none"/>
-      <path d="M39 44l7 3.5-7 3.5" stroke="#f0f9ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <path d="M10 24h30" stroke="#f4e3b2" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <path d="M34 14l12 10-12 10" stroke="#f4e3b2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <path d="M54 40H24" stroke="#e8cf8a" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <path d="M30 50L18 40l12-10" stroke="#e8cf8a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
     </svg>`,
     shield: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path d="M32 5l21 7.5V30c0 13.5-9 23.5-21 29C20 53.5 11 43.5 11 30V12.5L32 5z" fill="#053b2c" stroke="#6ee7b7" stroke-width="2.6"/>
@@ -73,6 +78,7 @@
     busy: false,
     lastLogIdSeen: 0,
     lastActionKey: null,
+    opponentDraw: null,
     lastEventIdSeen: 0,
     lastHandLength: 0,
     flipNewestCard: false,
@@ -250,6 +256,16 @@
     });
   }
 
+  // Done siren: everyone at the table should hear that someone called it.
+  function sfxAlarm() {
+    for (let round = 0; round < 2; round++) {
+      const at = round * 0.36;
+      playNote(660, 990, 0.18, "square", 0.07, at);
+      playNote(990, 660, 0.18, "square", 0.07, at + 0.18);
+    }
+    playNote(330, 330, 0.5, "sawtooth", 0.035, 0.04);
+  }
+
   function sfxShieldSave() {
     playNote(660, 880, 0.14, "sine", 0.09, 0);
     playNote(880, 1320, 0.2, "triangle", 0.08, 0.06);
@@ -352,6 +368,7 @@
       const newest = roomData.logs[roomData.logs.length - 1];
       if (state.lastLogIdSeen && newest.id > state.lastLogIdSeen) {
         if (newest.kind === "win") sfxWin();
+        else if (newest.kind === "done") sfxAlarm();
       }
       state.lastLogIdSeen = newest.id;
     }
@@ -540,7 +557,31 @@
     wrap.setAttribute("aria-hidden", "false");
     requestAnimationFrame(() => wrap.classList.add("is-on"));
     clearTimeout(drawRevealTimer);
-    drawRevealTimer = setTimeout(hideDrawReveal, 3000);
+    drawRevealTimer = setTimeout(hideDrawReveal, REVEAL_MS);
+  }
+
+  let opponentDrawTimer = null;
+
+  function scheduleOpponentDrawRelease() {
+    clearTimeout(opponentDrawTimer);
+    if (!state.opponentDraw) return;
+    const wait = Math.max(0, state.opponentDraw.until - Date.now()) + 40;
+    opponentDrawTimer = setTimeout(() => {
+      state.opponentDraw = null;
+      render();
+    }, wait);
+  }
+
+  // Someone else drew: show their card back and keep the turn where it was
+  // until the animation has had its second.
+  function startOpponentDrawHold(actorId) {
+    const actor = state.room ? state.room.players.find((p) => p.id === actorId) : null;
+    state.opponentDraw = {
+      name: actor ? actor.name : "لاعب",
+      until: Date.now() + OPPONENT_DRAW_HOLD_MS,
+    };
+    scheduleOpponentDrawRelease();
+    render();
   }
 
   function triggerEventAnimation(ev) {
@@ -553,6 +594,8 @@
     if (ev.type === "draw") {
       if (iAmActor && state.room && state.room.phase === "playing" && viewer && viewer.hand.length) {
         showDrawReveal("num", viewer.hand[viewer.hand.length - 1]);
+      } else if (!iAmActor) {
+        startOpponentDrawHold(ev.actor_id);
       }
       const targetEl = getActorTargetEl(ev.actor_id);
       spawnFlyingCard(deckEl, targetEl, {
@@ -738,6 +781,37 @@
       /* private mode */
     }
     syncTargetChoice(["100", "150", "200"].includes(saved) ? saved : "150");
+  }
+
+  // Start screen: two big choices, each opening one short form, plus Settings.
+  function showHomePanel(name) {
+    const panels = { create: $("createPanel"), join: $("joinPanel"), settings: $("settingsPanel") };
+    Object.keys(panels).forEach((key) => {
+      if (panels[key]) panels[key].classList.toggle("hidden", key !== name);
+    });
+    document.querySelectorAll(".home-choice").forEach((btn) => {
+      btn.classList.toggle("is-on", btn.dataset.panel === name);
+    });
+    const back = $("homeBackRow");
+    if (back) back.classList.toggle("hidden", !name);
+  }
+
+  function wireHomeChoices() {
+    document.querySelectorAll(".home-choice").forEach((btn) => {
+      btn.addEventListener("click", () => showHomePanel(btn.dataset.panel));
+    });
+    const settingsBtn = $("settingsBtn");
+    if (settingsBtn) settingsBtn.addEventListener("click", () => showHomePanel("settings"));
+    const backBtn = $("homeBackBtn");
+    if (backBtn) backBtn.addEventListener("click", () => showHomePanel(null));
+    const soundBtn = $("settingsSoundBtn");
+    if (soundBtn) soundBtn.addEventListener("click", () => $("soundToggleBtn").click());
+    const rulesBtn = $("settingsRulesBtn");
+    if (rulesBtn) rulesBtn.addEventListener("click", () => $("rulesBtn").click());
+
+    // An invite link opens the join form straight away.
+    const invite = new URLSearchParams(window.location.search).get("room");
+    if (invite) showHomePanel("join");
   }
 
   function render() {
@@ -1246,6 +1320,16 @@
         room.done_caller_id !== null ||
         state.busy;
     }
+
+    // While another player's draw is still on screen, hold the turn where it was.
+    if (state.opponentDraw && Date.now() < state.opponentDraw.until) {
+      const banner = $("turnBanner");
+      banner.textContent = `🂠 ${state.opponentDraw.name} بيسحب ورقة...`;
+      banner.className = "turn-banner";
+      $("faxBtn").disabled = true;
+      $("doneBtn").disabled = true;
+      $("deckClickTarget").classList.remove("can-draw");
+    }
   }
 
   function renderActionChoice(room) {
@@ -1610,6 +1694,7 @@
   }
 
   async function handleDraw() {
+    if (state.opponentDraw && Date.now() < state.opponentDraw.until) return;
     if (state.busy) return;
     unlockAudio();
     state.busy = true;
@@ -1739,6 +1824,7 @@
     $("postDrawContinueBtn").addEventListener("click", handleFax);
 
     wireTargetChoice();
+    wireHomeChoices();
 
     const drawRevealEl = $("drawReveal");
     if (drawRevealEl) {

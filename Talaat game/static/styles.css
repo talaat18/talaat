@@ -3976,3 +3976,724 @@ body.in-game .act-card--dock .act-card-corner {
     order: 1;
   }
 }
+
+/* ==========================================================================
+   ROUND 3: ORNATE NAVY AND GOLD
+   Deep navy table, gold frame and ornament, cream card faces with a thin
+   coloured rule, ornate card back with a gold medallion. CSS/SVG only.
+   ========================================================================== */
+
+body.in-game {
+  --panel-bg: rgba(13, 32, 56, 0.94);
+  --panel-border: rgba(201, 162, 39, 0.45);
+  --text-main: #f6eeda;
+  --text-muted: #cdbb92;
+  --gold: #c9a227;
+  --gold-soft: #e8cf8a;
+  --gold-pale: #f4e3b2;
+  --navy-900: #081627;
+  --navy-800: #0e2340;
+  --navy-700: #17395f;
+  background: radial-gradient(circle at 50% -10%, #1c446f 0%, #0d2340 46%, #06101d 100%);
+  color: var(--text-main);
+}
+
+/* Gold frame around the whole play surface */
+body.in-game::before {
+  content: "";
+  position: fixed;
+  inset: 5px;
+  border: 2px solid rgba(201, 162, 39, 0.5);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 3px rgba(8, 22, 39, 0.9), inset 0 0 0 4px rgba(201, 162, 39, 0.22);
+  pointer-events: none;
+  z-index: 70;
+}
+
+body.in-game::after {
+  content: "";
+  position: fixed;
+  inset: 5px;
+  pointer-events: none;
+  z-index: 71;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='38' height='38' viewBox='0 0 38 38'><path d='M3 16V3h13' fill='none' stroke='%23c9a227' stroke-width='2.4'/><path d='M8 8l7 7' stroke='%23e8cf8a' stroke-width='1.4'/><circle cx='15' cy='15' r='2.4' fill='%23e8cf8a'/></svg>");
+  background-repeat: no-repeat;
+  background-position: 0 0, 100% 0, 0 100%, 100% 100%;
+  background-size: 38px 38px;
+  transform: scaleX(1);
+}
+
+body.in-game .topbar {
+  background: linear-gradient(180deg, rgba(23, 57, 95, 0.95), rgba(10, 26, 46, 0.95));
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(232, 207, 138, 0.15);
+}
+
+body.in-game .brand-title {
+  color: var(--gold-pale);
+  letter-spacing: 1px;
+}
+
+body.in-game .game-status-bar {
+  background: linear-gradient(180deg, rgba(27, 63, 104, 0.95), rgba(11, 30, 52, 0.96));
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  box-shadow: inset 0 1px 0 rgba(244, 227, 178, 0.18), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+body.in-game .chip {
+  background: rgba(9, 25, 44, 0.7);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: var(--gold-pale);
+}
+
+body.in-game .chip.chip-turn {
+  background: linear-gradient(180deg, #d9b44a, #a8811d);
+  border-color: #f4e3b2;
+  color: #1a1204;
+  box-shadow: 0 0 14px rgba(217, 180, 74, 0.5);
+}
+
+/* The table */
+body.in-game .table-arena {
+  background-color: #0e2340;
+  background-image: radial-gradient(ellipse at 50% 38%, rgba(58, 118, 178, 0.5) 0%, rgba(10, 27, 48, 0.94) 76%),
+    repeating-linear-gradient(45deg, rgba(201, 162, 39, 0.08) 0 1px, transparent 1px 20px),
+    repeating-linear-gradient(-45deg, rgba(201, 162, 39, 0.08) 0 1px, transparent 1px 20px);
+  border: 2px solid rgba(201, 162, 39, 0.55);
+  box-shadow: inset 0 0 0 6px rgba(201, 162, 39, 0.1), inset 0 30px 70px rgba(3, 10, 20, 0.6),
+    0 10px 0 rgba(4, 12, 22, 0.85), 0 18px 34px rgba(0, 0, 0, 0.45);
+}
+
+body.in-game .table-arena::before {
+  background: rgba(201, 162, 39, 0.06);
+  border: 2px solid rgba(201, 162, 39, 0.35);
+}
+
+body.in-game .my-hand-dock {
+  background: linear-gradient(180deg, rgba(23, 57, 95, 0.96), rgba(8, 22, 39, 0.97));
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  box-shadow: inset 0 1px 0 rgba(244, 227, 178, 0.14), 0 0 22px rgba(0, 0, 0, 0.45);
+}
+
+body.in-game .hand-badges .badge {
+  background: rgba(9, 25, 44, 0.75);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: var(--gold-pale);
+}
+
+body.in-game .my-avatar {
+  background: linear-gradient(135deg, #d9b44a, #8c6b14);
+  color: #1a1204;
+}
+
+body.in-game .my-name-line strong {
+  color: var(--gold-pale);
+}
+
+/* Number cards: cream face, thin coloured rule, gold inner frame */
+.card-num-1  { --c1: #0f7c78; --c2: #0a5754; --c3: #0f7c78; }
+.card-num-2  { --c1: #c08a1e; --c2: #8a5f0f; --c3: #c08a1e; }
+.card-num-3  { --c1: #c0392b; --c2: #8a2418; --c3: #c0392b; }
+.card-num-4  { --c1: #6d4b9e; --c2: #4b3172; --c3: #6d4b9e; }
+.card-num-5  { --c1: #0e8a6a; --c2: #0a6350; --c3: #0e8a6a; }
+.card-num-6  { --c1: #b8860b; --c2: #856108; --c3: #b8860b; }
+.card-num-7  { --c1: #b03a2e; --c2: #7d261d; --c3: #b03a2e; }
+.card-num-8  { --c1: #4b3f9e; --c2: #322a70; --c3: #4b3f9e; }
+.card-num-9  { --c1: #b8860b; --c2: #856108; --c3: #b8860b; }
+.card-num-10 { --c1: #c0392b; --c2: #8a2418; --c3: #c0392b; }
+.card-num-11 { --c1: #8c2f39; --c2: #631f27; --c3: #8c2f39; }
+.card-num-12 { --c1: #3f51a8; --c2: #2a3878; --c3: #3f51a8; }
+
+.num-card,
+.draw-reveal-card.is-num {
+  color: var(--c1, #8c2f39);
+  background-color: #f8f2e4;
+  background-image: repeating-linear-gradient(45deg, rgba(140, 47, 57, 0.06) 0 1px, transparent 1px 13px),
+    repeating-linear-gradient(-45deg, rgba(201, 162, 39, 0.1) 0 1px, transparent 1px 13px),
+    radial-gradient(circle at 50% 18%, #fffdf8 0%, #f7efdd 58%, #e9dcc0 100%);
+  border: 2px solid var(--c1, #8c2f39);
+  box-shadow: inset 0 0 0 3px #fffdf8, inset 0 0 0 4px rgba(201, 162, 39, 0.45),
+    0 4px 0 rgba(4, 12, 22, 0.55), 0 10px 18px rgba(0, 0, 0, 0.35);
+}
+
+.num-card::before {
+  inset: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  opacity: 1;
+}
+
+/* Small "طلعت" wordmark at the top of every face */
+.num-card::after {
+  content: "طلعت";
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.42rem;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: rgba(140, 47, 57, 0.72);
+  background: none;
+  width: auto;
+  height: auto;
+  transform: none;
+  opacity: 1;
+}
+
+.num-card .card-center {
+  color: var(--c1, #8c2f39);
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-stroke: 0;
+  -webkit-text-fill-color: currentColor;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.9)) drop-shadow(0 2px 3px rgba(140, 47, 57, 0.25));
+}
+
+.num-card .card-corner {
+  background: #fffdf8;
+  border: 1px solid var(--c1, #8c2f39);
+  color: var(--c1, #8c2f39);
+  font-weight: 900;
+}
+
+.num-card.is-duplicate {
+  border-color: #b03a2e;
+  box-shadow: inset 0 0 0 3px #fffdf8, inset 0 0 0 4px rgba(176, 58, 46, 0.6),
+    0 0 0 3px rgba(176, 58, 46, 0.55), 0 4px 0 rgba(4, 12, 22, 0.55);
+}
+
+/* Big reveal keeps the same face */
+.draw-reveal-card.is-num {
+  -webkit-text-stroke: 0;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 0 0 5px #fffdf8, inset 0 0 0 6px rgba(201, 162, 39, 0.6),
+    0 0 40px rgba(232, 207, 138, 0.35), 0 18px 0 rgba(4, 12, 22, 0.45);
+}
+
+/* Ornate card back: maroon field, gold medallion */
+.deck-layer.layer-1,
+.fx-card-back,
+.mini-back {
+  background-color: #8c2f39;
+  background-image: repeating-linear-gradient(45deg, rgba(232, 207, 138, 0.22) 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(-45deg, rgba(232, 207, 138, 0.22) 0 1px, transparent 1px 9px),
+    radial-gradient(circle at 50% 45%, #a8384a 0%, #6d1f2a 100%);
+  border: 3px solid #e8cf8a;
+  box-shadow: inset 0 0 0 3px #6d1f2a, inset 0 0 0 5px rgba(232, 207, 138, 0.65),
+    0 4px 0 rgba(4, 12, 22, 0.55), 0 12px 22px rgba(0, 0, 0, 0.35);
+}
+
+.deck-layer.layer-1::before {
+  background-image: repeating-linear-gradient(45deg, rgba(232, 207, 138, 0.35) 0 1px, transparent 1px 10px),
+    repeating-linear-gradient(-45deg, rgba(232, 207, 138, 0.35) 0 1px, transparent 1px 10px);
+  opacity: 0.5;
+  inset: 5px;
+  border-radius: 10px;
+}
+
+.layer-2 {
+  background: #6d1f2a;
+  border-color: #c9a227;
+}
+
+.layer-3 {
+  background: #3f1119;
+  border-color: #3f1119;
+}
+
+.deck-brand-mark {
+  color: var(--gold-pale);
+  transform: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  font-size: 1rem;
+  background: radial-gradient(circle at 50% 40%, rgba(201, 162, 39, 0.35), rgba(109, 31, 42, 0.1));
+  border: 1.5px solid rgba(232, 207, 138, 0.85);
+  border-radius: 999px;
+  padding: 5px 9px;
+  line-height: 1;
+}
+
+.deck-count-big {
+  color: var(--gold-pale);
+}
+
+.deck-tap-hint {
+  color: #f4e3b2;
+  background: rgba(63, 17, 25, 0.75);
+  border: 1px solid rgba(232, 207, 138, 0.7);
+}
+
+.fx-card-back::after {
+  content: "طلعت";
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: #f4e3b2;
+  transform: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.mini-back::after {
+  background: rgba(232, 207, 138, 0.75);
+  inset: 4px 3px;
+}
+
+/* Draw pile / discard mat */
+body.in-game .center-mat {
+  background: linear-gradient(180deg, rgba(14, 35, 64, 0.82), rgba(8, 22, 39, 0.9));
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(232, 207, 138, 0.15);
+}
+
+body.in-game .talaat-center-crest {
+  color: rgba(232, 207, 138, 0.5);
+}
+
+body.in-game .discard-empty-slot {
+  border-color: rgba(201, 162, 39, 0.5);
+  color: rgba(232, 207, 138, 0.75);
+}
+
+/* Sheets and dialogs */
+body.in-game .game-log-panel,
+body.in-game .discard-tracker-drawer {
+  background: rgba(8, 22, 39, 0.98);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.7);
+}
+
+body.in-game .log-item {
+  background: rgba(255, 255, 255, 0.05);
+  color: #f0e6cd;
+  border-right-color: rgba(201, 162, 39, 0.6);
+}
+
+body.in-game .modal-card {
+  background: linear-gradient(180deg, #14304f, #081627);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: var(--text-main);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.55), inset 0 0 0 3px rgba(201, 162, 39, 0.12);
+}
+
+body.in-game .result-row {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(201, 162, 39, 0.28);
+  color: var(--text-main);
+}
+
+body.in-game .result-row.is-winner {
+  background: rgba(217, 180, 74, 0.15);
+  border-color: rgba(232, 207, 138, 0.7);
+}
+
+body.in-game .result-banner {
+  background: rgba(217, 180, 74, 0.16);
+  color: #f4e3b2;
+  border-color: rgba(232, 207, 138, 0.6);
+}
+
+body.in-game .result-banner.is-penalty {
+  background: rgba(176, 58, 46, 0.22);
+  color: #f6d5d0;
+  border-color: rgba(176, 58, 46, 0.6);
+}
+
+body.in-game .why-box {
+  background: rgba(232, 207, 138, 0.1);
+  border-color: rgba(201, 162, 39, 0.5);
+}
+
+body.in-game .why-box.is-loss {
+  background: rgba(176, 58, 46, 0.18);
+  border-color: rgba(176, 58, 46, 0.55);
+}
+
+body.in-game .tracker-cell {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(201, 162, 39, 0.3);
+  color: #f0e6cd;
+}
+
+body.in-game .tracker-count {
+  color: var(--gold-soft);
+}
+
+/* Seats */
+body.in-game .seat-pill {
+  background: linear-gradient(180deg, rgba(27, 63, 104, 0.92), rgba(9, 25, 44, 0.95));
+  border: 1px solid rgba(201, 162, 39, 0.4);
+  color: var(--text-main);
+}
+
+body.in-game .seat-pill.active-turn {
+  border-color: var(--gold-soft);
+  box-shadow: 0 0 18px rgba(232, 207, 138, 0.4);
+}
+
+body.in-game .seat-score-pill {
+  background: rgba(201, 162, 39, 0.22);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: var(--gold-pale);
+}
+
+/* Action cards keep their own three identities, in the new frame language */
+.act-card {
+  background: linear-gradient(170deg, #1a1207 0%, #0a1526 100%);
+  border: 2px solid rgba(232, 207, 138, 0.7);
+  box-shadow: inset 0 0 0 2px rgba(8, 22, 39, 0.9), inset 0 0 0 3px rgba(232, 207, 138, 0.35),
+    0 4px 0 rgba(4, 12, 22, 0.5), 0 0 16px 1px var(--act-glow);
+}
+
+.act-card--thief {
+  border-color: #d98a6a;
+  --act-glow: rgba(176, 58, 46, 0.55);
+  background: radial-gradient(circle at 50% 22%, rgba(176, 58, 46, 0.55) 0%, #2a0d0c 64%, #0b1526 100%);
+}
+
+.act-card--swap {
+  border-color: #b9a6e0;
+  --act-glow: rgba(109, 75, 158, 0.55);
+  background: radial-gradient(circle at 50% 22%, rgba(109, 75, 158, 0.55) 0%, #1c1436 64%, #0b1526 100%);
+}
+
+.act-card--shield {
+  border-color: #e8cf8a;
+  --act-glow: rgba(201, 162, 39, 0.55);
+  background: radial-gradient(circle at 50% 22%, rgba(201, 162, 39, 0.5) 0%, #2b2008 64%, #0b1526 100%);
+}
+
+.act-card-name {
+  background: rgba(8, 22, 39, 0.8);
+  border: 1px solid rgba(232, 207, 138, 0.6);
+  color: var(--gold-pale);
+}
+
+.draw-reveal {
+  background: radial-gradient(circle at 50% 45%, rgba(23, 57, 95, 0.9), rgba(3, 10, 19, 0.96));
+}
+
+.draw-reveal-label {
+  color: var(--gold-pale);
+  background: rgba(8, 22, 39, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+}
+
+.draw-reveal-card.is-action.action-thief {
+  border-color: #d98a6a;
+  background: radial-gradient(circle at 50% 30%, rgba(176, 58, 46, 0.6) 0%, #2a0d0c 62%, #0b1526 100%);
+}
+
+.draw-reveal-card.is-action.action-swap {
+  border-color: #b9a6e0;
+  background: radial-gradient(circle at 50% 30%, rgba(109, 75, 158, 0.6) 0%, #1c1436 62%, #0b1526 100%);
+}
+
+.draw-reveal-card.is-action.action-shield {
+  border-color: #e8cf8a;
+  background: radial-gradient(circle at 50% 30%, rgba(201, 162, 39, 0.55) 0%, #2b2008 62%, #0b1526 100%);
+}
+
+.draw-reveal-card.is-action .dr-bar {
+  background: rgba(8, 22, 39, 0.8);
+  border-top: 1px solid rgba(232, 207, 138, 0.5);
+}
+
+.draw-reveal-card.is-action .dr-bar strong {
+  color: var(--gold-pale);
+}
+
+.draw-reveal-card.is-action .dr-bar small {
+  color: #e0d3ae;
+}
+
+/* Primary actions pick up the gold */
+body.in-game .btn-done {
+  background: linear-gradient(180deg, #e8cf8a, #a8811d);
+  border: 1px solid #f4e3b2;
+  color: #1a1204;
+  box-shadow: 0 4px 0 #6b4d08, 0 0 16px rgba(232, 207, 138, 0.35);
+}
+
+body.in-game .btn-primary {
+  background: linear-gradient(180deg, #3a76b2, #1d4a7a);
+  border: 1px solid #8fc0e8;
+  box-shadow: 0 4px 0 #12304f, 0 0 16px rgba(58, 118, 178, 0.4);
+}
+
+body.in-game .btn-sky {
+  background: linear-gradient(180deg, #3a76b2, #1d4a7a);
+  border: 1px solid #8fc0e8;
+  color: #f6eeda;
+}
+
+body.in-game .btn-ghost,
+body.in-game .btn-soft {
+  background: rgba(232, 207, 138, 0.12);
+  color: var(--gold-pale);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+}
+
+body.in-game .turn-timer-pill {
+  background: rgba(9, 25, 44, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: var(--gold-pale);
+}
+
+body.in-game .turn-banner {
+  color: var(--gold-pale);
+}
+
+body.in-game .turn-banner.my-turn {
+  background: linear-gradient(180deg, rgba(217, 180, 74, 0.25), rgba(168, 129, 29, 0.2));
+  border: 1px solid rgba(232, 207, 138, 0.7);
+  color: #f4e3b2;
+}
+
+/* ==========================================================================
+   ROUND 3: START SCREEN AND LOBBY IN NAVY AND GOLD
+   Two big English choices that open one short form at a time, plus Settings.
+   ========================================================================== */
+
+body:not(.in-game) {
+  background: radial-gradient(circle at 50% -10%, #1c446f 0%, #0d2340 46%, #06101d 100%);
+  color: #f6eeda;
+  min-height: 100dvh;
+}
+
+body:not(.in-game) .topbar {
+  background: linear-gradient(180deg, rgba(23, 57, 95, 0.95), rgba(10, 26, 46, 0.95));
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 16px;
+}
+
+body:not(.in-game) .brand-title {
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .brand-sub {
+  color: #b9a980;
+}
+
+body:not(.in-game) .panel {
+  background: linear-gradient(180deg, rgba(20, 48, 79, 0.95), rgba(8, 22, 39, 0.96));
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+  color: #f6eeda;
+}
+
+body:not(.in-game) .panel-header h3,
+body:not(.in-game) .home-card h3 {
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .field span {
+  color: #cdbb92;
+}
+
+body:not(.in-game) .field input,
+body:not(.in-game) .field select {
+  background: rgba(6, 16, 29, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.4);
+  color: #f6eeda;
+}
+
+body:not(.in-game) .field input::placeholder {
+  color: #7f8ea3;
+}
+
+body:not(.in-game) .checkbox-field,
+body:not(.in-game) .checkbox-field span {
+  color: #cdbb92;
+}
+
+body:not(.in-game) .tip-box {
+  background: rgba(201, 162, 39, 0.1);
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  color: #e0d3ae;
+}
+
+body:not(.in-game) .btn-soft {
+  background: rgba(232, 207, 138, 0.12);
+  color: #f4e3b2;
+  border: 1px solid rgba(201, 162, 39, 0.45);
+}
+
+body:not(.in-game) .hero-banner {
+  background: none;
+  box-shadow: none;
+  text-align: center;
+  padding: 6px 10px 2px;
+}
+
+body:not(.in-game) .hero-banner h2 {
+  color: #f4e3b2;
+  font-size: 1.5rem;
+  margin: 6px 0;
+}
+
+body:not(.in-game) .hero-banner p {
+  color: #b9a980;
+  font-size: 0.86rem;
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+body:not(.in-game) .hero-pill {
+  background: rgba(201, 162, 39, 0.16);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: #f4e3b2;
+  font-size: 0.72rem;
+  padding: 4px 12px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+body:not(.in-game) .badge-gold {
+  background: rgba(201, 162, 39, 0.2);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .badge-sky {
+  background: rgba(58, 118, 178, 0.25);
+  border: 1px solid rgba(143, 192, 232, 0.5);
+  color: #cfe6fa;
+}
+
+body:not(.in-game) .home-grid {
+  display: block;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+body:not(.in-game) .target-choice-btn {
+  background: rgba(6, 16, 29, 0.85);
+  border: 2px solid rgba(201, 162, 39, 0.4);
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .target-choice-btn.is-on {
+  background: linear-gradient(180deg, rgba(217, 180, 74, 0.3), rgba(168, 129, 29, 0.25));
+  border-color: #e8cf8a;
+  color: #f4e3b2;
+  box-shadow: 0 0 0 3px rgba(232, 207, 138, 0.2);
+}
+
+body:not(.in-game) .btn-primary,
+body:not(.in-game) .btn-sky {
+  background: linear-gradient(180deg, #3a76b2, #1d4a7a);
+  border: 1px solid #8fc0e8;
+  color: #f6eeda;
+}
+
+/* Two big choices */
+.home-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  max-width: 620px;
+  margin: 14px auto 10px;
+  padding: 0 10px;
+}
+
+.home-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 12px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(27, 63, 104, 0.95), rgba(9, 25, 44, 0.96));
+  border: 2px solid rgba(201, 162, 39, 0.55);
+  color: #f4e3b2;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 6px 0 rgba(4, 12, 22, 0.6), 0 0 22px rgba(201, 162, 39, 0.1);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.home-choice:hover {
+  transform: translateY(-2px);
+  border-color: #e8cf8a;
+}
+
+.home-choice.is-on {
+  border-color: #e8cf8a;
+  box-shadow: 0 0 0 3px rgba(232, 207, 138, 0.22), 0 6px 0 rgba(4, 12, 22, 0.6);
+}
+
+.hc-icon {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.hc-en {
+  font-size: 1.12rem;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+
+.hc-ar {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #cdbb92;
+}
+
+.home-settings {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 18px;
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: rgba(9, 25, 44, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  color: #e8cf8a;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.home-settings:hover {
+  border-color: #e8cf8a;
+}
+
+.home-panel {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 10px;
+}
+
+#homeBackRow {
+  text-align: center;
+  margin: 14px 0 24px;
+}
+
+body:not(.in-game) .toast {
+  background: rgba(9, 25, 44, 0.96);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  color: #f4e3b2;
+}
+
+body.in-game .toast {
+  background: rgba(9, 25, 44, 0.96);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .hero-banner h2 {
+  background: none;
+  -webkit-text-fill-color: #f4e3b2;
+  color: #f4e3b2;
+}
+
+body:not(.in-game) .btn-ghost {
+  background: rgba(232, 207, 138, 0.12);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  color: #f4e3b2;
+}
