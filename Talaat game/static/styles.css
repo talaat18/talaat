@@ -6367,3 +6367,83 @@ body.in-game .game-settings-body .status-chips {
     white-space: nowrap;
   }
 }
+
+/* One shared "pressed Done" tick: flag for the caller, crossed swords for a
+   challenger, the tick for both. Used in the seat row, the standings and the
+   result table so the round reads back the same everywhere. */
+.done-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  line-height: 1.1;
+  border: 1px solid rgba(253, 224, 71, 0.8);
+  background: rgba(253, 224, 71, 0.2);
+  color: #fde047;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.done-check.is-challenger {
+  border-color: rgba(251, 146, 60, 0.85);
+  background: rgba(251, 146, 60, 0.2);
+  color: #fdba74;
+}
+
+.done-check-icon {
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+.done-check-tick {
+  font-size: 0.8rem;
+  line-height: 1;
+  font-weight: 900;
+}
+
+.standing-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.result-row > div > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 430px) {
+  /* the compact row carries the tick next to the name; the long flag and the
+     duplicate Done tag would only push the row taller */
+  body.in-game .seat-done-flag {
+    display: none;
+  }
+
+  body.in-game .seat-cards-row .badge-gold {
+    display: none;
+  }
+
+  body.in-game .seat-name-wrap {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  body.in-game .seat-name-wrap .done-check {
+    font-size: 0.58rem;
+    padding: 0 4px;
+    gap: 1px;
+  }
+
+  body.in-game .seat-name-wrap .done-check-icon {
+    font-size: 0.62rem;
+  }
+
+  body.in-game .seat-name-wrap .done-check-tick {
+    font-size: 0.72rem;
+  }
+}

@@ -1323,6 +1323,25 @@
     }
   }
 
+  // One shared mark for "this player pressed Done": a tick that rides next to the
+  // name everywhere (seat row, standings, result table), with the flag or the
+  // crossed swords telling the caller from a challenger.
+  function doneCheckBadge(isCaller) {
+    const badge = document.createElement("span");
+    badge.className = `done-check ${isCaller ? "is-caller" : "is-challenger"}`;
+    const icon = document.createElement("span");
+    icon.className = "done-check-icon";
+    icon.textContent = isCaller ? "🏁" : "⚔️";
+    const tick = document.createElement("span");
+    tick.className = "done-check-tick";
+    tick.textContent = "\u2713";
+    badge.append(icon, tick);
+    const label = isCaller ? "أعلن Done" : "داس Done كمان";
+    badge.title = label;
+    badge.setAttribute("aria-label", label);
+    return badge;
+  }
+
   function renderOpponentsRing(room) {
     const ring = $("opponentsRing");
     ring.innerHTML = "";
@@ -1366,6 +1385,9 @@
 
       nameWrap.appendChild(avatar);
       nameWrap.appendChild(nameTxt);
+      if (p.is_done_caller || p.pressed_done) {
+        nameWrap.appendChild(doneCheckBadge(Boolean(p.is_done_caller)));
+      }
 
       const scorePill = document.createElement("span");
       scorePill.className = "seat-score-pill";
@@ -1533,7 +1555,7 @@
     const handFrozen = Boolean(viewer.is_done_caller || room.is_viewer_done_presser);
     $("myDoneTag").classList.toggle("hidden", !handFrozen);
     if (handFrozen) {
-      $("myDoneTag").textContent = viewer.is_done_caller ? "🏁 Done" : "⚔️ Done";
+      $("myDoneTag").textContent = viewer.is_done_caller ? "🏁 \u2713" : "⚔️ \u2713";
     }
 
     const hand = viewer.hand || [];
@@ -1862,6 +1884,9 @@
       const name = document.createElement("span");
       name.className = "standing-name";
       name.textContent = r.name;
+      if (r.is_done_caller || r.pressed_done) {
+        name.appendChild(doneCheckBadge(Boolean(r.is_done_caller)));
+      }
 
       const moveEl = document.createElement("span");
       moveEl.className = "standing-move";
@@ -1979,12 +2004,16 @@
       const left = document.createElement("div");
       const title = document.createElement("div");
       title.style.fontWeight = "800";
-      const doneMark = r.is_done_caller
-        ? " 🏁 (Done)"
-        : r.pressed_done
-          ? " ⚔️ (داس Done)"
-          : "";
-      title.textContent = `${r.name}${doneMark}${r.is_round_winner ? " ⭐" : ""}`;
+      title.textContent = r.name;
+      if (r.is_done_caller || r.pressed_done) {
+        title.appendChild(doneCheckBadge(Boolean(r.is_done_caller)));
+      }
+      if (r.is_round_winner) {
+        const star = document.createElement("span");
+        star.className = "result-star";
+        star.textContent = " ⭐";
+        title.appendChild(star);
+      }
       left.appendChild(title);
 
       const cardsDiv = document.createElement("div");
