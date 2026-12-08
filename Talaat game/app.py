@@ -66,10 +66,14 @@ class RoomStore:
                 for room in list(self.rooms.values()):
                     if room.phase != "playing" or room.turn_deadline <= 0:
                         continue
-                    if room.action_phase_active:
+                    # Whoever the game is waiting on, turn or action phase.
+                    actor = pending_actor(room)
+                    if actor is None:
                         continue
-                    current = room.current_player()
-                    if current is None or current.is_bot:
+                    if actor.is_bot:
+                        # A bot with no live worker would freeze the table forever,
+                        # because nothing else ever nudges a bot along.
+                        self.schedule_bots_if_needed(room)
                         continue
                     if now >= room.turn_deadline:
                         if handle_turn_timeout(room):
@@ -160,6 +164,19 @@ class RoomStore:
             )
             thread.start()
 
+    def _bot_fallback(self, room: Room, bot) -> bool:
+        """A safe action for a bot whose own step raised."""
+        try:
+            if room.action_phase_active:
+                skip_final_action(room, bot.id)
+            elif room.pending_action_choice:
+                resolve_action_choice(room, bot.id, "held")
+            else:
+                pass_fax(room, bot.id)
+            return True
+        except Exception:
+            return False
+
     def _run_bot_loop(self, code: str) -> None:
         try:
             for _ in range(300):
@@ -171,7 +188,12 @@ class RoomStore:
                     current = pending_actor(room)
                     if current is None or not current.is_bot:
                         break
-                    acted = execute_bot_step(room)
+                    try:
+                        acted = execute_bot_step(room)
+                    except Exception:
+                        # Never let one bad step strand the room: fall back to the
+                        # safest legal action and keep the table moving.
+                        acted = self._bot_fallback(room, current)
                     if not acted:
                         break
                     self.broadcast(room)
@@ -424,10 +446,17 @@ def create_app(
         data = request.get_json(silent=True) or {}
         target_id = str(data.get("target_id", ""))
         card_index = data.get("card_index")
+        hand_count = data.get("hand_count")
         with store.lock:
             room = store.get_room(code)
             player = _authenticate(room)
-            outcome = play_action_card(room, player.id, target_id, card_index=card_index)
+            outcome = play_action_card(
+                room,
+                player.id,
+                target_id,
+                card_index=card_index,
+                expected_hand_count=hand_count,
+            )
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify(
@@ -443,6 +472,7 @@ def create_app(
         data = request.get_json(silent=True) or {}
         target_id = str(data.get("target_id", ""))
         card_index = data.get("card_index")
+        hand_count = data.get("hand_count")
         skip = bool(data.get("skip"))
         with store.lock:
             room = store.get_room(code)
@@ -450,7 +480,13 @@ def create_app(
             if skip:
                 outcome = skip_final_action(room, player.id)
             else:
-                outcome = play_final_action(room, player.id, target_id, card_index=card_index)
+                outcome = play_final_action(
+                    room,
+                    player.id,
+                    target_id,
+                    card_index=card_index,
+                    expected_hand_count=hand_count,
+                )
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify(

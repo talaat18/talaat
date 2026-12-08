@@ -19,6 +19,8 @@ TARGET_HAND_SIZE = 7
 DONE_MIN_LAPS = 2
 MAX_FAX_PER_ROUND = 3
 TURN_TIME_SECONDS = 30
+# How long the table waits for the host before anyone may deal the next round.
+NEXT_ROUND_FALLBACK_SECONDS = 10
 MAX_PLAYERS = 8
 MIN_PLAYERS = 2
 DONE_RISK_BONUS = 10
@@ -38,7 +40,7 @@ ACTION_LABELS: Dict[str, str] = {
 }
 
 ACTION_DESCRIPTIONS: Dict[str, str] = {
-    ACTION_THIEF: "يسرق ورقة عشوائية من لاعب آخر ويضمها لورقك دون تطبيق قاعدة التكرار (إلا إذا كان يملك الحماية فينعكس التأثير).",
+    ACTION_THIEF: "تختار اللاعب اللي هتسرق منه، وبعدها ورق اللاعب ده كله بيظهر لك ظهر لضهر وانت اللي تختار الورقة بنفسك — قيمتها مش بتظهر غير لما تاخدها. الورقة بتتضم لورقك دون تطبيق قاعدة التكرار (إلا إذا كان يملك الحماية فينعكس التأثير).",
     ACTION_SWAP: "يبدّل ورق أرقامك بالكامل مع ورق لاعب آخر، ويخترق كرت الحماية.",
     ACTION_SHIELD: "يحمي من سرقة الحرامي ويعكس التأثير ليأخذ المحمي ورقة من المهاجم، ولا يمنع التبديل.",
 }
@@ -183,6 +185,9 @@ class Room:
     current_turn_index: int = 0
     turn_started_at: float = 0.0
     turn_deadline: float = 0.0
+    # When the round was scored. Used as a marker so a round can never be paid
+    # twice, and as the start of the grace window before anyone may deal the next one.
+    round_finished_at: float = 0.0
     done_caller_id: Optional[str] = None
     done_pressers: List[str] = field(default_factory=list)
     final_lap_queue: List[str] = field(default_factory=list)
@@ -453,10 +458,17 @@ def start_game(room: Room, requester_id: str, rng: Optional[random.Random] = Non
 
 
 def start_next_round(room: Room, requester_id: str, rng: Optional[random.Random] = None) -> None:
-    if requester_id != room.host_id:
-        raise GameError("فقط منشئ الغرفة يمكنه بدء الجولة التالية.")
     if room.phase != "round_over":
         raise GameError("الجولة الحالية لم تنتهِ بعد.")
+    if requester_id != room.host_id:
+        # The host deals the next round. If their phone slept or they walked away,
+        # anyone else can take over once the grace window has passed, so the table
+        # is never stuck between rounds.
+        waited = time.time() - (room.round_finished_at or 0)
+        if waited < NEXT_ROUND_FALLBACK_SECONDS:
+            raise GameError(
+                f"منشئ الغرفة هو اللي بيبدأ الجولة الجاية. لو مش موجود، أي حد يقدر يبدأها بعد {NEXT_ROUND_FALLBACK_SECONDS} ثانية."
+            )
     start_new_round(room, rng=rng)
 
 
@@ -480,6 +492,7 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     room.awaiting_post_draw_done_choice = False
     room.round_summary = None
     room.last_event = None
+    room.round_finished_at = 0.0
 
     for player in room.players:
         player.hand = []
@@ -515,6 +528,9 @@ def are_action_cards_unlocked(room: Room) -> bool:
 def _require_players_turn(room: Room, player_id: str) -> Player:
     if room.phase != "playing":
         raise GameError("الجولة ليست نشطة حالياً.")
+    if room.action_phase_active:
+        # Draws, faxes and Done presses belong to the turn, not the action phase.
+        raise GameError("مرحلة كروت الأكشن بدأت — استخدم كرتك أو سيبه، وبعدها تتحسب الجولة.")
     current = room.current_player()
     if current is None or current.id != player_id:
         raise GameError("ليس دورك الآن.")
@@ -562,9 +578,12 @@ def _begin_action_phase(room: Room) -> None:
         _finish_round(room, reason="final_lap_complete")
         return
 
+    if room.phase != "playing" or room.action_phase_active:
+        return
     room.action_phase_active = True
     room.action_phase_queue = order
     room.action_phase_decisions = []
+    _reset_turn_timer(room)
     names = "، ".join(
         p.name for p in (room.get_player(pid) for pid in order) if p is not None
     )
@@ -583,6 +602,7 @@ def _advance_action_phase(room: Room) -> None:
         room.action_phase_active = False
         _finish_round(room, reason="final_lap_complete")
         return
+    _reset_turn_timer(room)
     room.version += 1
 
 
@@ -603,11 +623,19 @@ def play_final_action(
     target_id: str,
     rng: Optional[random.Random] = None,
     card_index: Optional[int] = None,
+    expected_hand_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     actor = action_phase_actor(room)
     if actor is None or actor.id != player_id:
         raise GameError("ليس دورك الآن.")
-    result = play_action_card(room, player_id, target_id, rng=rng, card_index=card_index)
+    result = play_action_card(
+        room,
+        player_id,
+        target_id,
+        rng=rng,
+        card_index=card_index,
+        expected_hand_count=expected_hand_count,
+    )
     room.action_phase_decisions.append(
         {"player_id": player_id, "action": result.get("action") or "used"}
     )
@@ -668,6 +696,19 @@ def handle_turn_timeout(room: Room) -> bool:
     """Resolve an expired 30-second turn automatically. Returns True if state changed."""
     if room.phase != "playing":
         return False
+
+    if room.action_phase_active:
+        # The action phase runs on the same clock: an expired decision skips the card.
+        actor = action_phase_actor(room)
+        if actor is None or actor.is_bot:
+            return False
+        room.add_log(
+            "action",
+            f"⏱️ انتهى وقت {actor.name} في مرحلة كروت الأكشن، فاتساب كرته والجولة بتتحسب.",
+        )
+        skip_final_action(room, actor.id)
+        return True
+
     player = room.current_player()
     if player is None:
         return False
@@ -1040,6 +1081,7 @@ def play_action_card(
     target_id: str,
     rng: Optional[random.Random] = None,
     card_index: Optional[int] = None,
+    expected_hand_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     player = _require_action_actor(room, player_id)
     if room.pending_action_choice:
@@ -1065,6 +1107,10 @@ def play_action_card(
     if card_type == ACTION_THIEF:
         if not target.hand:
             raise GameError("اللاعب المستهدف لا يملك أي ورق أرقام لسرقته.")
+        if expected_hand_count is not None and expected_hand_count != len(target.hand):
+            # The board moved on since the picker was drawn: the index would land on
+            # a different card, so ask for the pick again instead of guessing.
+            raise GameError("ورق اللاعب اتغير بعد ما فتحت الاختيار — افتح الاختيار تاني واختار ورقة.")
         if card_index is not None:
             # The thief picks one of the face-down cards; the value stays hidden
             # until the card is actually taken.
@@ -1281,6 +1327,10 @@ def _verdict_for(
 
 def _finish_round(room: Room, reason: str) -> None:
     """Resolve hands, duplicates, ties, Done bonus/penalties, and 150-pt win check."""
+    if room.phase != "playing" or room.round_finished_at > 0:
+        # A duplicate request (double tap, retry, resync) must never pay a round twice.
+        return
+    room.round_finished_at = time.time()
     player_results: List[Dict[str, Any]] = []
     valid_players: List[Player] = []
 
