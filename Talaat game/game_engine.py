@@ -178,6 +178,12 @@ class Room:
     turn_deadline: float = 0.0
     done_caller_id: Optional[str] = None
     final_lap_queue: List[str] = field(default_factory=list)
+    # After everyone has drawn their last card, anyone still holding a thief or a
+    # swap gets one final chance to use it before the round is scored. Same
+    # clockwise order as the final lap, with the Done caller going last.
+    action_phase_active: bool = False
+    action_phase_queue: List[str] = field(default_factory=list)
+    action_phase_decisions: List[Dict[str, Any]] = field(default_factory=list)
     awaiting_post_draw_done_choice: bool = False
     round_summary: Optional[Dict[str, Any]] = None
     winner_ids: List[str] = field(default_factory=list)
@@ -459,6 +465,9 @@ def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
     room.pending_action_choice = None
     room.done_caller_id = None
     room.final_lap_queue = []
+    room.action_phase_active = False
+    room.action_phase_queue = []
+    room.action_phase_decisions = []
     room.awaiting_post_draw_done_choice = False
     room.round_summary = None
     room.last_event = None
@@ -509,6 +518,103 @@ def _reset_turn_timer(room: Room) -> None:
     room.turn_deadline = now + TURN_TIME_SECONDS
 
 
+def action_phase_actor(room: Room) -> Optional[Player]:
+    """Whose action-card decision is due in the end-of-round action phase."""
+    if not room.action_phase_active or not room.action_phase_queue:
+        return None
+    return room.get_player(room.action_phase_queue[0])
+
+
+def pending_actor(room: Room) -> Optional[Player]:
+    """The player the game is waiting on, whichever phase is running."""
+    if room.phase != "playing":
+        return None
+    actor = action_phase_actor(room)
+    if actor is not None:
+        return actor
+    return room.current_player()
+
+
+def _begin_action_phase(room: Room) -> None:
+    """Give everyone still holding a thief or a swap one last use, then score."""
+    order: List[str] = []
+    caller_idx = None
+    for idx, player in enumerate(room.players):
+        if player.id == room.done_caller_id:
+            caller_idx = idx
+            break
+    if caller_idx is not None:
+        for offset in range(1, len(room.players) + 1):
+            player = room.players[(caller_idx + offset) % len(room.players)]
+            if player.action_card in (ACTION_THIEF, ACTION_SWAP) and not player.action_used_this_round:
+                order.append(player.id)
+
+    if not order:
+        _finish_round(room, reason="final_lap_complete")
+        return
+
+    room.action_phase_active = True
+    room.action_phase_queue = order
+    room.action_phase_decisions = []
+    names = "، ".join(
+        p.name for p in (room.get_player(pid) for pid in order) if p is not None
+    )
+    room.add_log(
+        "action",
+        f"⚡ مرحلة كروت الأكشن: {names} لسه معاهم كروت. كل واحد هيقرر يستخدمها أو يسيبها قبل حساب الجولة.",
+    )
+    room.set_event("action_phase_started")
+    room.version += 1
+
+
+def _advance_action_phase(room: Room) -> None:
+    if room.action_phase_queue:
+        room.action_phase_queue.pop(0)
+    if not room.action_phase_queue:
+        room.action_phase_active = False
+        _finish_round(room, reason="final_lap_complete")
+        return
+    room.version += 1
+
+
+def skip_final_action(room: Room, player_id: str) -> Dict[str, Any]:
+    actor = action_phase_actor(room)
+    if actor is None or actor.id != player_id:
+        raise GameError("ليس دورك الآن.")
+    room.action_phase_decisions.append({"player_id": player_id, "action": "skip"})
+    room.add_log("action", f"⚡ ساب {actor.name} كرت الأكشن بتاعه ومستخدمهوش.")
+    room.set_event("action_phase_skip", actor_id=player_id)
+    _advance_action_phase(room)
+    return {"action": "skip", "player_id": player_id}
+
+
+def play_final_action(
+    room: Room,
+    player_id: str,
+    target_id: str,
+    rng: Optional[random.Random] = None,
+) -> Dict[str, Any]:
+    actor = action_phase_actor(room)
+    if actor is None or actor.id != player_id:
+        raise GameError("ليس دورك الآن.")
+    result = play_action_card(room, player_id, target_id, rng=rng)
+    room.action_phase_decisions.append(
+        {"player_id": player_id, "action": result.get("action") or "used"}
+    )
+    _advance_action_phase(room)
+    return result
+
+
+def _require_action_actor(room: Room, player_id: str) -> Player:
+    """Who may play an action card right now: the turn player, or the action-phase actor."""
+    if room.action_phase_active:
+        actor = action_phase_actor(room)
+        if actor is None or actor.id != player_id:
+            raise GameError("ليس دورك الآن.")
+        return actor
+    return _require_players_turn(room, player_id)
+
+
 def _advance_turn(room: Room) -> None:
     room.awaiting_post_draw_done_choice = False
 
@@ -519,7 +625,7 @@ def _advance_turn(room: Room) -> None:
             room.final_lap_queue.pop(0)
 
         if not room.final_lap_queue:
-            _finish_round(room, reason="final_lap_complete")
+            _begin_action_phase(room)
             return
 
         next_id = room.final_lap_queue[0]
@@ -863,13 +969,15 @@ def play_action_card(
     target_id: str,
     rng: Optional[random.Random] = None,
 ) -> Dict[str, Any]:
-    player = _require_players_turn(room, player_id)
+    player = _require_action_actor(room, player_id)
     if room.pending_action_choice:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
         raise GameError("لا يمكنك استخدام كرت أكشن بعد السحب؛ اختر Done أو إنهاء الدور.")
     if not player.action_card:
         raise GameError("لا تملك كرت أكشن متاحاً في هذه الجولة.")
+    if room.done_caller_id is not None and not room.action_phase_active:
+        raise GameError("كروت الأكشن بقت تُستخدم بعد آخر سحب في اللفة الأخيرة.")
     if player.action_card == ACTION_SHIELD:
         raise GameError("كرت الحماية يعمل تلقائياً عند تعرضك للسرقة ولا يُلعب يدوياً.")
     if not are_action_cards_unlocked(room):
@@ -1346,6 +1454,11 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
         "awaiting_post_draw_done_choice": room.awaiting_post_draw_done_choice,
         "done_caller_id": room.done_caller_id,
         "final_lap_remaining": len(room.final_lap_queue),
+        "action_phase_active": room.action_phase_active,
+        "action_phase_player_id": (
+            room.action_phase_queue[0] if room.action_phase_queue else None
+        ),
+        "action_phase_remaining": len(room.action_phase_queue),
         "action_cards_unlocked": unlocked,
         "laps_completed": room.laps_completed(),
         "done_min_laps": DONE_MIN_LAPS,
@@ -1553,6 +1666,9 @@ def _bot_try_action(room: Room, bot: Player, level: str, rand: Any) -> bool:
         return False
     if not are_action_cards_unlocked(room):
         return False
+    # In the final lap the card waits for the end-of-round action phase.
+    if room.done_caller_id is not None:
+        return False
     if level == BOT_EASY:
         return False  # easy never works its action cards out
 
@@ -1668,15 +1784,77 @@ def _bot_pass(room: Room, bot: Player) -> None:
         draw_card(room, bot.id)
 
 
+def _bot_final_action(room: Room, bot: Player, level: str, rand: Any) -> None:
+    """What a bot does with its held action card in the end-of-round action phase."""
+    card = bot.action_card
+    if level == BOT_EASY or card not in (ACTION_THIEF, ACTION_SWAP):
+        skip_final_action(room, bot.id)
+        return
+
+    target = _best_action_target(room, bot)
+    if target is None:
+        skip_final_action(room, bot.id)
+        return
+
+    my_sum = bot.hand_sum()
+    my_cards = len(bot.hand)
+    avg = _avg_unseen_value(room, bot)
+    their_estimate = len(target.hand) * avg
+    is_caller = target.id == room.done_caller_id
+
+    if card == ACTION_SWAP:
+        # Swapping takes their whole hand. Against the Done caller that is the hand
+        # that was about to beat us, so it is almost always worth it when we are behind.
+        if is_caller and (my_sum < their_estimate or len(target.hand) >= my_cards):
+            play_final_action(room, bot.id, target.id, rng=rand)
+            return
+        if level == BOT_HARD:
+            worth_it = (bot.has_duplicate() or my_sum < their_estimate - 6) and len(target.hand) >= 2
+        else:
+            worth_it = bot.has_duplicate() or len(target.hand) >= my_cards + 2
+        if worth_it:
+            play_final_action(room, bot.id, target.id, rng=rand)
+            return
+        skip_final_action(room, bot.id)
+        return
+
+    # Thief: the stolen card lands in the hand with no duplicate rule, so a repeat
+    # would make the whole hand invalid at scoring. Only risk it with room to spare.
+    p_repeat = _bust_probability(room, bot)
+    if level == BOT_HARD:
+        worth_it = (
+            not bot.has_duplicate()
+            and my_cards < TARGET_HAND_SIZE
+            and (is_caller or len(target.hand) >= my_cards)
+            and p_repeat <= 0.34
+        )
+    else:
+        worth_it = not bot.has_duplicate() and my_cards < TARGET_HAND_SIZE and p_repeat <= 0.5
+    if worth_it:
+        play_final_action(room, bot.id, target.id, rng=rand)
+        return
+    skip_final_action(room, bot.id)
+
+
 def execute_bot_step(room: Room, rng: Optional[random.Random] = None) -> bool:
     """Execute one action for the current player if they are a bot. Returns True if acted."""
     if room.phase != "playing":
         return False
+
+    rand = rng or random
+
+    # End-of-round action phase: the bot whose decision is due uses or skips its card.
+    if room.action_phase_active:
+        actor = action_phase_actor(room)
+        if actor is None or not actor.is_bot:
+            return False
+        _bot_final_action(room, actor, _bot_level(room, actor), rand)
+        return True
+
     bot = room.current_player()
     if bot is None or not bot.is_bot:
         return False
 
-    rand = rng or random
     level = _bot_level(room, bot)
 
     # 0. A pending action-card choice must be settled before anything else.

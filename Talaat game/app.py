@@ -25,10 +25,13 @@ from game_engine import (
     handle_turn_timeout,
     join_room,
     pass_fax,
+    pending_actor,
     play_action_card,
+    play_final_action,
     remove_player,
     resolve_action_choice,
     serialize_room_for_player,
+    skip_final_action,
     start_game,
     start_next_round,
     update_room_settings,
@@ -62,6 +65,8 @@ class RoomStore:
             with self.lock:
                 for room in list(self.rooms.values()):
                     if room.phase != "playing" or room.turn_deadline <= 0:
+                        continue
+                    if room.action_phase_active:
                         continue
                     current = room.current_player()
                     if current is None or current.is_bot:
@@ -142,7 +147,7 @@ class RoomStore:
         if not self.enable_async_bots:
             return
         with self.lock:
-            current = room.current_player()
+            current = pending_actor(room)
             if room.phase != "playing" or current is None or not current.is_bot:
                 return
             if room.code in self.bot_workers:
@@ -163,14 +168,14 @@ class RoomStore:
                     room = self.rooms.get(code)
                     if not room or room.phase != "playing":
                         break
-                    current = room.current_player()
+                    current = pending_actor(room)
                     if current is None or not current.is_bot:
                         break
                     acted = execute_bot_step(room)
                     if not acted:
                         break
                     self.broadcast(room)
-                    next_player = room.current_player()
+                    next_player = pending_actor(room)
                     if room.phase != "playing" or next_player is None or not next_player.is_bot:
                         break
         finally:
@@ -422,6 +427,28 @@ def create_app(
             room = store.get_room(code)
             player = _authenticate(room)
             outcome = play_action_card(room, player.id, target_id)
+            store.broadcast(room)
+            store.schedule_bots_if_needed(room)
+            return jsonify(
+                {
+                    "outcome": outcome,
+                    "room": serialize_room_for_player(room, player.id),
+                }
+            )
+
+    @app.post("/api/rooms/<code>/final-action")
+    def api_final_action(code: str):
+        """The end-of-round action phase: use the held card or skip it."""
+        data = request.get_json(silent=True) or {}
+        target_id = str(data.get("target_id", ""))
+        skip = bool(data.get("skip"))
+        with store.lock:
+            room = store.get_room(code)
+            player = _authenticate(room)
+            if skip:
+                outcome = skip_final_action(room, player.id)
+            else:
+                outcome = play_final_action(room, player.id, target_id)
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify(
