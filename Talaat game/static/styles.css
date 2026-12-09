@@ -6447,3 +6447,90 @@ body.in-game .game-settings-body .status-chips {
     font-size: 0.72rem;
   }
 }
+
+
+/* ---------- r14: table polish ---------- */
+
+/* A chip that is hidden must stay hidden inside the phone settings sheet: the
+   sheet's own chip rule outranks the .hidden utility, so restate it here. */
+.game-settings-body .status-chips .chip.hidden {
+  display: none !important;
+}
+
+/* Lobby quick start: four lines instead of a manual. */
+.quickstart {
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(15, 26, 52, 0.55);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+.quickstart-title {
+  font-weight: 900;
+  color: #f6d27a;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.quickstart ol {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 6px;
+}
+.quickstart li {
+  color: #e8e3d4;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.quickstart li strong { color: #ffe9a8; }
+
+/* Table reactions: four taps that float over the board and never touch a turn. */
+.reaction-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.reaction-btn {
+  width: 34px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  background: rgba(12, 22, 45, 0.75);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.reaction-btn:active { transform: scale(0.9); background: rgba(212, 175, 55, 0.25); }
+
+.reaction-float {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 70;
+  animation: reactionFloat 1.7s ease-out forwards;
+}
+.reaction-float span { font-size: 34px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45)); }
+.reaction-float small { font-size: 11px; color: #ffe9a8; font-weight: 800; }
+@keyframes reactionFloat {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.7); }
+  18% { opacity: 1; transform: translate(-50%, -60%) scale(1.12); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -150%) scale(1); }
+}
+
+/* The turn nudge: a banner that actually moves when the clock is yours. */
+.turn-banner.my-turn-alert {
+  animation: myTurnPulse 0.7s ease-in-out 3;
+  box-shadow: 0 0 0 2px rgba(255, 226, 130, 0.55);
+}
+@keyframes myTurnPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
+}
