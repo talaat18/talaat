@@ -13,6 +13,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory, stream
 
 from game_engine import (
     GameError,
+    HOST_ABSENT_SECONDS,
     MAX_PLAYERS,
     Room,
     TARGET_WIN_SCORE,
@@ -28,6 +29,8 @@ from game_engine import (
     pending_actor,
     play_action_card,
     play_final_action,
+    handover_host,
+    react,
     remove_player,
     resolve_action_choice,
     serialize_room_for_player,
@@ -64,6 +67,12 @@ class RoomStore:
             now = time.time()
             with self.lock:
                 for room in list(self.rooms.values()):
+                    # A dead host phone must not freeze the table: hand the seat to
+                    # somebody who is still here, in any phase.
+                    if self.host_absent(room, now):
+                        candidate = self._next_host_candidate(room)
+                        if candidate and handover_host(room, candidate):
+                            self.broadcast(room)
                     if room.phase != "playing" or room.turn_deadline <= 0:
                         continue
                     # Whoever the game is waiting on, turn or action phase.
@@ -107,6 +116,37 @@ class RoomStore:
         if not room:
             raise GameError("الغرفة غير موجودة أو انتهت صلاحيتها.")
         return room
+
+    def touch(self, room: Room, player_id: str) -> None:
+        """Remember this seat is still here: an open stream or any API call."""
+        if player_id:
+            room.presence[player_id] = time.time()
+
+    def host_absent(self, room: Room, now: Optional[float] = None) -> bool:
+        """True when the host seat has neither a live stream nor a recent call."""
+        moment = time.time() if now is None else now
+        if not room.host_id:
+            return False
+        if self.subscribers.get(room.code, {}).get(room.host_id):
+            return False
+        seen = room.presence.get(room.host_id, room.created_at)
+        return (moment - seen) >= HOST_ABSENT_SECONDS
+
+    def _next_host_candidate(self, room: Room) -> Optional[str]:
+        """The next human seat after the host, preferring one still connected."""
+        humans = [p for p in room.players if not p.is_bot]
+        if len(humans) < 2:
+            return None
+        ids = [p.id for p in humans]
+        try:
+            start = ids.index(room.host_id) + 1
+        except ValueError:
+            start = 0
+        ordered = humans[start:] + humans[:start]
+        for player in ordered:
+            if self.subscribers.get(room.code, {}).get(player.id):
+                return player.id
+        return ordered[0].id if ordered else None
 
     def subscribe(self, code: str, player_id: str) -> queue.Queue[str]:
         q: queue.Queue[str] = queue.Queue(maxsize=32)
@@ -235,6 +275,7 @@ def create_app(
         player = room.get_player_by_token(token)
         if not player:
             raise GameError("جلسة اللاعب غير صالحة لهذه الغرفة.")
+        store.touch(room, player.id)
         return player
 
     @app.errorhandler(GameError)
@@ -374,7 +415,7 @@ def create_app(
         with store.lock:
             room = store.get_room(code)
             player = _authenticate(room)
-            start_game(room, player.id)
+            start_game(room, player.id, host_absent=store.host_absent(room))
             store.broadcast(room)
             store.schedule_bots_if_needed(room)
             return jsonify({"room": serialize_room_for_player(room, player.id)})
@@ -495,6 +536,19 @@ def create_app(
                     "room": serialize_room_for_player(room, player.id),
                 }
             )
+
+    @app.post("/api/rooms/<code>/react")
+    def api_react(code: str):
+        """A table reaction. Broadcast only: no game state, no turn, no bots."""
+        data = request.get_json(silent=True) or {}
+        emoji = str(data.get("emoji", ""))
+        with store.lock:
+            room = store.get_room(code)
+            player = _authenticate(room)
+            sent = react(room, player.id, emoji)
+            if sent:
+                store.broadcast(room)
+            return jsonify({"sent": sent})
 
     return app
 

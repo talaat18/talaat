@@ -21,6 +21,14 @@ MAX_FAX_PER_ROUND = 3
 TURN_TIME_SECONDS = 30
 # How long the table waits for the host before anyone may deal the next round.
 NEXT_ROUND_FALLBACK_SECONDS = 10
+# A host whose phone went dark must not freeze the table. Presence comes from the
+# live stream and from any API call; after this long without either, the host seat
+# passes to somebody who is still here.
+HOST_ABSENT_SECONDS = 20
+# Quick table reactions: broadcast only, rate limited per seat so a spam tap can
+# never flood the stream the real moves need.
+REACTION_EMOJIS = ("😂", "🔥", "👏", "😭")
+REACTION_COOLDOWN_SECONDS = 1.2
 MAX_PLAYERS = 8
 MIN_PLAYERS = 2
 DONE_RISK_BONUS = 10
@@ -213,6 +221,10 @@ class Room:
     version: int = 1
     created_at: float = field(default_factory=time.time)
     rng_seed: Optional[int] = None
+    # Last time each seat was seen: an open stream or any API call. Never serialized.
+    presence: Dict[str, float] = field(default_factory=dict)
+    # Last time each seat sent a table reaction, for the rate limit only.
+    reaction_at: Dict[str, float] = field(default_factory=dict)
 
     def get_player(self, player_id: str) -> Optional[Player]:
         for player in self.players:
@@ -445,9 +457,23 @@ def update_room_settings(
     room.version += 1
 
 
-def start_game(room: Room, requester_id: str, rng: Optional[random.Random] = None) -> None:
+def start_game(
+    room: Room,
+    requester_id: str,
+    rng: Optional[random.Random] = None,
+    host_absent: bool = False,
+) -> None:
     if requester_id != room.host_id:
-        raise GameError("فقط منشئ الغرفة يمكنه بدء اللعبة.")
+        # The host normally starts the match, but a host who is gone must not lock
+        # the table: between matches anyone may take over once the grace window has
+        # passed, and in the lobby once the host's seat has actually gone quiet.
+        allowed = False
+        if room.phase == "game_over":
+            allowed = time.time() - (room.round_finished_at or 0) >= NEXT_ROUND_FALLBACK_SECONDS
+        elif room.phase == "lobby":
+            allowed = bool(host_absent)
+        if not allowed:
+            raise GameError("فقط منشئ الغرفة يمكنه بدء اللعبة.")
     if room.phase not in ("lobby", "game_over"):
         raise GameError("اللعبة قيد التشغيل بالفعل.")
     if len(room.players) < MIN_PLAYERS:
@@ -476,6 +502,35 @@ def start_next_round(room: Room, requester_id: str, rng: Optional[random.Random]
                 f"منشئ الغرفة هو اللي بيبدأ الجولة الجاية. لو مش موجود، أي حد يقدر يبدأها بعد {NEXT_ROUND_FALLBACK_SECONDS} ثانية."
             )
     start_new_round(room, rng=rng)
+
+
+def handover_host(room: Room, new_host_id: str) -> Optional[Player]:
+    """Pass the host seat on when the host's phone is gone for good."""
+    new_host = room.get_player(new_host_id)
+    if not new_host or new_host.id == room.host_id:
+        return None
+    for player in room.players:
+        player.is_host = player.id == new_host_id
+    room.host_id = new_host_id
+    room.version += 1
+    room.add_log("info", f"منشئ الغرفة مش موجود، و{new_host.name} بقى منشئ الغرفة.")
+    return new_host
+
+
+def react(room: Room, player_id: str, emoji: str) -> bool:
+    """A table reaction: broadcast only, never stored in the round and never able
+    to touch the turn. False means the rate limit dropped it."""
+    player = room.get_player(player_id)
+    if not player:
+        raise GameError("اللاعب غير موجود.")
+    if emoji not in REACTION_EMOJIS:
+        raise GameError("رد الفعل ده مش موجود.")
+    now = time.time()
+    if now - room.reaction_at.get(player_id, 0.0) < REACTION_COOLDOWN_SECONDS:
+        return False
+    room.reaction_at[player_id] = now
+    room.set_event("reaction", emoji=emoji, actor_id=player.id, actor_name=player.name)
+    return True
 
 
 def start_new_round(room: Room, rng: Optional[random.Random] = None) -> None:
@@ -670,7 +725,7 @@ def _advance_turn(room: Room) -> None:
     ):
         room.add_log(
             "score",
-            f"كل الأيادي كملت {TARGET_HAND_SIZE} أوراق ومحدش داس Done — الجولة بتتحسب بأعلى مجموع صحيح.",
+            f"كل الأيادي كملت {TARGET_HAND_SIZE} أوراق ومحدش قال طلعت — الجولة بتتحسب بأعلى مجموع صحيح.",
         )
         _finish_round(room, reason="all_hands_full")
         return
@@ -734,7 +789,7 @@ def handle_turn_timeout(room: Room) -> bool:
 
     if room.awaiting_post_draw_done_choice:
         player.turns_taken += 1
-        room.add_log("fax", f"⏱️ انتهى وقت {player.name}! تم إنهاء الدور دون إعلان Done.")
+        room.add_log("fax", f"⏱️ انتهى وقت {player.name}! تم إنهاء الدور دون ما يقول طلعت.")
         _advance_turn(room)
         return True
 
@@ -774,17 +829,17 @@ def handle_turn_timeout(room: Room) -> bool:
 def draw_card(room: Room, player_id: str) -> Dict[str, Any]:
     player = _require_players_turn(room, player_id)
     if room.done_caller_id is not None and player.id in room.done_pressers:
-        raise GameError("إنت دست «Done» — إيدك اتقفلت ومفيش سحب تاني في اللفة الأخيرة.")
+        raise GameError("إنت قلت «طلعت» — إيدك اتقفلت ومفيش سحب تاني في اللفة الأخيرة.")
     if room.pending_action_choice:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
-        raise GameError("اختر إعلان Done أو إنهاء الدور أولاً.")
+        raise GameError("اختر طلعت أو إنهاء الدور أولاً.")
     if not room.deck:
         raise GameError("انتهى ورق الديك.")
     if len(player.hand) >= TARGET_HAND_SIZE:
         # A full 7-card hand stops drawing for the rest of the round.
         raise GameError(
-            f"ورقك كمل {TARGET_HAND_SIZE} أوراق — مفيش سحب تاني في الجولة دي. دوس Done أو أنهِ الدور."
+            f"ورقك كمل {TARGET_HAND_SIZE} أوراق — مفيش سحب تاني في الجولة دي. دوس طلعت أو أنهِ الدور."
         )
 
     card = room.deck.pop()
@@ -986,7 +1041,7 @@ def pass_fax(room: Room, player_id: str) -> None:
     if room.awaiting_post_draw_done_choice:
         # Player chose not to call Done right after drawing their 7th card.
         player.turns_taken += 1
-        room.add_log("fax", f"أنهى {player.name} دوره دون إعلان Done.")
+        room.add_log("fax", f"أنهى {player.name} دوره دون ما يقول طلعت.")
         _advance_turn(room)
         return
 
@@ -1002,7 +1057,7 @@ def pass_fax(room: Room, player_id: str) -> None:
         player.turns_taken += 1
         room.add_log(
             "fax",
-            f"أنهى {player.name} دوره — ورقته كملت {TARGET_HAND_SIZE} فمفيش سحب تاني، ودوس Done أو استنى.",
+            f"أنهى {player.name} دوره — ورقته كملت {TARGET_HAND_SIZE} فمفيش سحب تاني، ودوس طلعت أو استنى.",
         )
         _advance_turn(room)
         return
@@ -1028,15 +1083,15 @@ def declare_done(room: Room, player_id: str) -> None:
     if player is None:
         raise GameError("اللاعب غير موجود في الغرفة.")
     if room.phase != "playing":
-        raise GameError("لا يمكن إعلان Done الآن.")
+        raise GameError("لا يمكن قول طلعت الآن.")
 
     # Second and later presses: anyone still in the round may join the showdown
     # during the final lap, before the action-card phase starts.
     if room.done_caller_id is not None:
         if room.action_phase_active:
-            raise GameError("خلص وقت إعلان Done — كروت الأكشن بدأت.")
+            raise GameError("خلص وقت طلعت — كروت الأكشن بدأت.")
         if player.id in room.done_pressers:
-            raise GameError("إنت داس Done بالفعل في الجولة دي.")
+            raise GameError("إنت قلت طلعت بالفعل في الجولة دي.")
         if player.id == room.done_caller_id:
             raise GameError("إنت اللي بدأت اللفة الأخيرة بالفعل.")
         room.done_pressers.append(player.id)
@@ -1049,7 +1104,7 @@ def declare_done(room: Room, player_id: str) -> None:
             player.froze_draw = True
         room.add_log(
             "done",
-            f"⚔️ {player.name} داس «Done» كمان وورقه اتقفل عند {player.hand_sum()}! "
+            f"⚔️ {player.name} قال «طلعت» كمان وورقه اتقفل عند {player.hand_sum()}! "
             f"دلوقتي المقارنة بين {len(room.done_pressers)} لاعبين.",
         )
         room.set_event("done", actor_id=player.id)
@@ -1072,7 +1127,7 @@ def declare_done(room: Room, player_id: str) -> None:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if not player.can_declare_done(room.laps_completed()):
         raise GameError(
-            f"لا يمكنك إعلان Done إلا عند جمع {TARGET_HAND_SIZE} ورقات مختلفة، أو بعد مرور {DONE_MIN_LAPS} لفة على الأقل بوجود ورقة واحدة بدون تكرار."
+            f"لا يمكنك تقول طلعت إلا عند جمع {TARGET_HAND_SIZE} ورقات مختلفة، أو بعد مرور {DONE_MIN_LAPS} لفة على الأقل بوجود ورقة واحدة بدون تكرار."
         )
 
     room.done_caller_id = player.id
@@ -1090,7 +1145,7 @@ def declare_done(room: Room, player_id: str) -> None:
     room.final_lap_queue = queue
     room.add_log(
         "done",
-        f"أعلن {player.name} «Done»! تبدأ الآن اللفة الأخيرة لباقي اللاعبين ({len(queue)} لاعب).",
+        f"قال {player.name} «طلعت»! تبدأ الآن اللفة الأخيرة لباقي اللاعبين ({len(queue)} لاعب).",
     )
     room.set_event("done", actor_id=player.id)
 
@@ -1119,7 +1174,7 @@ def play_action_card(
     if room.pending_action_choice:
         raise GameError("اختر أولاً أي كرت أكشن تحتفظ به.")
     if room.awaiting_post_draw_done_choice:
-        raise GameError("لا يمكنك استخدام كرت أكشن بعد السحب؛ اختر Done أو إنهاء الدور.")
+        raise GameError("لا يمكنك استخدام كرت أكشن بعد السحب؛ اختر طلعت أو إنهاء الدور.")
     if not player.action_card:
         raise GameError("لا تملك كرت أكشن متاحاً في هذه الجولة.")
     if room.done_caller_id is not None and not room.action_phase_active:
@@ -1315,7 +1370,7 @@ def _explain_round(room: Room, player: Player, result: Dict[str, Any]) -> List[s
 
     if result.get("froze_draw"):
         reasons.append(
-            f"دست Done قبل ما تسحب، فورقك وقف عند {result['hand_sum']} ومفيش سحب تاني في اللفة الأخيرة."
+            f"قلت طلعت قبل ما تسحب، فورقك وقف عند {result['hand_sum']} ومفيش سحب تاني في اللفة الأخيرة."
         )
 
     return reasons
@@ -1335,31 +1390,31 @@ def _verdict_for(
         if pressed and presser_count <= 1:
             bonus = result.get("bonus", 0)
             extra = f" + {bonus} بونص مخاطرة" if bonus else ""
-            return f"كسبت الجولة: إنت الوحيد اللي داس Done، فخدت مجموع ورقك {score}{extra}."
+            return f"كسبت الجولة: إنت الوحيد اللي قال طلعت، فخدت مجموع ورقك {score}{extra}."
         if pressed:
-            return f"كسبت المواجهة: أعلى ورق بين اللي داسوا Done كان بتاعك ({score})، وخدت {result['delta']} نقطة."
+            return f"كسبت المواجهة: أعلى ورق بين اللي قالوا طلعت كان بتاعك ({score})، وخدت {result['delta']} نقطة."
         return f"كسبت الجولة بمجموع {score} وخدت {result['delta']} نقطة."
 
     if pressed and result.get("penalty", 0) > 0:
         return (
-            f"دست Done وورقك {score} مكانش أعلى من {top_names} ({max_valid_sum})، "
+            f"قلت طلعت وورقك {score} مكانش أعلى من {top_names} ({max_valid_sum})، "
             f"فاتخصم {result['penalty']} من رصيدك."
         )
     if pressed:
         if result["has_duplicate"]:
-            return f"دست Done وورقك فيه تكرار ({score})، فالورق مكانش صالح واتحسبت خسران."
-        return f"دست Done وورقك ({score}) مكانش الأعلى، ورصيدك كان صفر فمكانش فيه حاجة تخصمها."
+            return f"قلت طلعت وورقك فيه تكرار ({score})، فالورق مكانش صالح واتحسبت خسران."
+        return f"قلت طلعت وورقك ({score}) مكانش الأعلى، ورصيدك كان صفر فمكانش فيه حاجة تخصمها."
 
     if result["has_duplicate"]:
-        return f"ورقك كان فيه تكرار (مجموعه {score})، ومدستش Done فمفيش نقاط."
+        return f"ورقك كان فيه تكرار (مجموعه {score})، ومقلتش طلعت فمفيش نقاط."
     if score == 0:
-        return "خلصت الجولة من غير ورق، ومدستش Done."
+        return "خلصت الجولة من غير ورق، ومقلتش طلعت."
     if len(result.get("hand") or []) >= TARGET_HAND_SIZE:
         return (
-            f"ورقك كمل {TARGET_HAND_SIZE} أوراق (مجموعه {score}) ومدستش Done، فخدت صفر في الجولة. "
-            "الورق لوحده مش بيكسب — لازم حد يدوس Done."
+            f"ورقك كمل {TARGET_HAND_SIZE} أوراق (مجموعه {score}) ومقلتش طلعت، فخدت صفر في الجولة. "
+            "الورق لوحده مش بيكسب — لازم حد يقول طلعت."
         )
-    return f"مدستش Done، فمفيش نقاط في الجولة دي (ورقك كان {score})."
+    return f"مقلتش طلعت، فمفيش نقاط في الجولة دي (ورقك كان {score})."
 
 
 def _finish_round(room: Room, reason: str) -> None:
@@ -1424,13 +1479,13 @@ def _finish_round(room: Room, reason: str) -> None:
                 done_outcome = "solo"
                 room.add_log(
                     "score",
-                    f"كسب {winner.name} الجولة لأنه الوحيد اللي داس Done: {best_sum} + {DONE_RISK_BONUS} بونص = {gained} نقطة.",
+                    f"كسب {winner.name} الجولة لأنه الوحيد اللي قال طلعت: {best_sum} + {DONE_RISK_BONUS} بونص = {gained} نقطة.",
                 )
             else:
                 done_outcome = "showdown"
                 room.add_log(
                     "score",
-                    f"مواجهة Done بين {presser_count} لاعبين: أعلى ورق كان عند {winner.name} بـ {best_sum}، وخد {gained} نقطة.",
+                    f"مواجهة طلعت بين {presser_count} لاعبين: أعلى ورق كان عند {winner.name} بـ {best_sum}، وخد {gained} نقطة.",
                 )
             winner.total_score += gained
             w_res["delta"] = gained
@@ -1453,11 +1508,11 @@ def _finish_round(room: Room, reason: str) -> None:
                 names.append(tied.name)
             room.add_log(
                 "score",
-                f"تعادل في مواجهة Done على {best_sum} بين {' و '.join(names)}، وخد كل واحد {half_points} نقطة.",
+                f"تعادل في مواجهة طلعت على {best_sum} بين {' و '.join(names)}، وخد كل واحد {half_points} نقطة.",
             )
         else:
             done_outcome = "invalid"
-            room.add_log("score", "كل اللي داسوا Done كان ورقهم غير صالح (تكرار أو من غير ورق).")
+            room.add_log("score", "كل اللي قالوا طلعت كان ورقهم غير صالح (تكرار أو من غير ورق).")
 
         # Every presser who did not win pays half of their own hand's points.
         for p in pressers:
@@ -1472,7 +1527,7 @@ def _finish_round(room: Room, reason: str) -> None:
             if loss > 0:
                 room.add_log(
                     "score",
-                    f"{p.name} داس Done وورقه مكانش الأعلى، فخسر {loss} نقطة من رصيده.",
+                    f"{p.name} قال طلعت وورقه مكانش الأعلى، فخسر {loss} نقطة من رصيده.",
                 )
     else:
         # Deck ran out without Done being declared.
@@ -1660,6 +1715,8 @@ def serialize_room_for_player(room: Room, viewer_id: Optional[str]) -> Dict[str,
             for entry in room.logs[-50:]
         ],
         "last_event": room.last_event,
+        "round_finished_at": room.round_finished_at,
+        "server_now": time.time(),
         "version": room.version,
     }
 
